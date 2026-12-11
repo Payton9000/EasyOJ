@@ -1,14 +1,19 @@
 {% extends "base.html" %}
-{% block title %}{{ contest.title }} ranklist - {{ config['SITE_NAME'] }}{% endblock %}
+{% block title %}{{ contest.title }} - {{ t('contest.ranklist') }} - {{ config['SITE_NAME'] }}{% endblock %}
 {% block content %}
 <section class="card">
     <div class="page-heading"><h1 class="page-title">{{ contest.title }} | {{ t('contest.ranklist') }}</h1></div>
     {% if ranklist_hidden %}
-    <div class="flash warning">{{ t('ranklist.sealed') }}</div>
+    <div class="flash warning" role="status">
+        {% if ranklist_hidden_reason == 'disqualified' %}{{ t('ranklist.disqualified') }}
+        {% elif ranklist_hidden_reason == 'password_required' %}{{ t('ranklist.password_required') }}
+        {% elif ranklist_hidden_reason == 'pending' %}{{ t('ranklist.pending') }}
+        {% else %}{{ t('ranklist.sealed') }}{% endif %}
+    </div>
     {% elif ranklist %}
     <div class="table-wrap">
         <table>
-            <thead><tr><th>{{ t('ranklist.rank') }}</th><th>{{ t('ranklist.user') }}</th><th>{{ t('ranklist.solved') }}</th><th>{{ t('ranklist.penalty') }}</th>{% for cp in contest.problem_list %}<th title="{{ cp.problem.title }}">{{ cp.display_alias }}</th>{% endfor %}</tr></thead>
+            <thead><tr><th scope="col">{{ t('ranklist.rank') }}</th><th scope="col">{{ t('ranklist.user') }}</th><th scope="col">{{ t('ranklist.solved') }}</th><th scope="col">{{ t('ranklist.penalty') }}</th>{% for cp in contest_problems %}<th scope="col" title="{{ cp.problem.title }}" aria-label="{{ cp.display_alias }}: {{ cp.problem.title }}">{{ cp.display_alias }}</th>{% endfor %}</tr></thead>
             <tbody>
             {% for item in ranklist %}
                 <tr>
@@ -16,9 +21,9 @@
                     <td>{{ item.user.username }}</td>
                     <td><span class="status-AC">{{ item.solved }}</span></td>
                     <td>{{ item.penalty }}</td>
-                    {% for cp in contest.problem_list %}
+                    {% for cp in contest_problems %}
                         {% set ps = item.problems.get(cp.id, {}) %}
-                        <td>{% if ps.status == 'AC' %}<span class="status-AC">AC {{ ps.ac_time }}</span>{% elif ps.status == 'WA' %}<span class="status-WA">WA {{ ps.attempts }}</span>{% else %}-{% endif %}</td>
+                        <td>{% if ps.status == 'AC' %}<span class="status-AC">{{ t('submission.status.AC') }} {{ ps.ac_time }}</span>{% elif ps.status == 'WA' %}<span class="status-WA">{{ t('submission.status.WA') }} {{ ps.attempts }}</span>{% elif ps.status == 'Pending' %}<span class="status-Pending">{{ t('submission.status.Pending') }} {{ ps.attempts }}</span>{% elif ps.status == 'CE' %}<span class="status-CE">{{ t('submission.status.CE') }} {{ ps.attempts }}</span>{% elif ps.status == 'Failed' %}<span class="status-Failed">{{ t('submission.status.Failed') }} {{ ps.attempts }}</span>{% else %}-{% endif %}</td>
                     {% endfor %}
                 </tr>
             {% endfor %}

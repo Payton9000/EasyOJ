@@ -10,7 +10,7 @@
 <header class="site-header">
     <div class="page-shell site-header-inner">
         <span class="brand">EasyOJ</span>
-        <nav class="main-nav" aria-label="Setup">
+        <nav class="main-nav" aria-label="{{ t('setup.nav_label') }}">
             <form class="locale-form" method="POST" action="{{ url_for('setup_language') }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button class="locale-button" id="locale-toggle" type="submit" data-action="locale">{{ t('nav.language') }}</button>
@@ -22,7 +22,7 @@
     {% if errors %}
         <div class="flash-messages" aria-live="polite">
             {% for message in errors %}
-                <div class="flash error">{{ message }}</div>
+                <div class="flash error" role="alert">{{ message }}</div>
             {% endfor %}
         </div>
     {% endif %}

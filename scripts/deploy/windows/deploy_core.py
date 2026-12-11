@@ -129,9 +129,11 @@ def generate_env_file(
 
     old_values = _read_env_values(target)
     values = dict(MANAGED_ENV_DEFAULTS)
-    for key in PRESERVED_ENV_KEYS:
-        if old_values.get(key):
-            values[key] = old_values[key]
+    for key, val in old_values.items():
+        if key in ('MAX_JUDGE_WORKERS', 'JUDGE_WORKER_CAP'):
+            continue
+        if val != '':
+            values[key] = val
     old_secret = old_values.get('SECRET_KEY')
     values['SECRET_KEY'] = (
         old_secret.strip() if _usable_secret(old_secret) else secrets.token_hex(32)
@@ -144,7 +146,29 @@ def generate_env_file(
     for key, value in values.items():
         lines.append(f'{key}={value}')
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
+    tmp_target = target.with_suffix(target.suffix + f'.{os.getpid()}.tmp')
+    payload_bytes = ('\n'.join(lines) + '\n').encode('utf-8')
+    try:
+        if os.name != 'nt':
+            fd = os.open(
+                str(tmp_target),
+                os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, 'O_NOFOLLOW', 0),
+                0o600,
+            )
+            try:
+                os.write(fd, payload_bytes)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        else:
+            tmp_target.write_bytes(payload_bytes)
+        os.replace(tmp_target, target)
+    except Exception:
+        try:
+            tmp_target.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     return target
 
 
@@ -197,14 +221,15 @@ def local_python(root: str | os.PathLike[str] | Path) -> Path | None:
         project_root / 'toolchain' / 'python' / 'python.exe',
         project_root / '.venv' / 'Scripts' / 'python.exe',
     ]
-    return next(
-        (
-            path.resolve()
-            for path in candidates
-            if path.is_file() and _is_within(path, project_root)
-        ),
-        None,
-    )
+    for path in candidates:
+        abs_path = Path(os.path.abspath(str(path)))
+        try:
+            abs_path.relative_to(project_root)
+        except ValueError:
+            continue
+        if path.is_file():
+            return path.resolve()
+    return None
 
 
 def deployment_status(root: str | os.PathLike[str] | Path) -> dict[str, object]:

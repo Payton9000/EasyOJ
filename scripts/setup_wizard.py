@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import secrets
 import socket
 import sys
 from dataclasses import dataclass
@@ -83,8 +84,15 @@ def suggest_port(preferred: int = DEFAULT_PORT) -> int:
     return preferred
 
 
-def validate_choices(choices: SetupChoices, confirm_password: str | None = None) -> list[str]:
+def validate_choices(choices: SetupChoices, confirm_password: str | None = None, translator=None) -> list[str]:
     """Return human-readable problems; an empty list means the values are usable."""
+    def _msg(key: str, fallback: str, **kwargs) -> str:
+        if translator is not None:
+            translated = translator(key, **kwargs)
+            if translated and translated != key:
+                return translated
+        return fallback.format(**kwargs) if kwargs else fallback
+
     errors: list[str] = []
     try:
         choices.admin_username = validate_username(choices.admin_username)
@@ -99,24 +107,25 @@ def validate_choices(choices: SetupChoices, confirm_password: str | None = None)
     except ValueError as exc:
         errors.append(str(exc))
     if confirm_password is not None and choices.admin_password != confirm_password:
-        errors.append('The two passwords do not match.')
+        errors.append(_msg('setup.err_password_mismatch', 'The two passwords do not match.'))
 
     try:
         port = int(choices.port)
     except (TypeError, ValueError):
-        errors.append('Port must be a whole number.')
+        errors.append(_msg('setup.err_port_int', 'Port must be a whole number.'))
     else:
         if not 1024 <= port <= 65535:
-            errors.append('Port must be between 1024 and 65535.')
+            errors.append(_msg('setup.err_port_range', 'Port must be between 1024 and 65535.'))
         elif not port_is_free(port):
-            errors.append(f'Port {port} is already used by another program. Pick another.')
+            errors.append(_msg('setup.err_port_in_use', 'Port {port} is already used by another program. Pick another.', port=str(port)))
         else:
             choices.port = port
 
-    if not (choices.site_name or '').strip():
-        errors.append('Site name cannot be empty.')
+    cleaned_name = ''.join(ch for ch in (choices.site_name or '') if ord(ch) >= 32 and ch != '\x7f').replace("'", '').strip()
+    if not cleaned_name:
+        errors.append(_msg('setup.err_site_name_empty', 'Site name cannot be empty.'))
     else:
-        choices.site_name = choices.site_name.strip()[:60]
+        choices.site_name = cleaned_name[:60]
     return errors
 
 
@@ -128,13 +137,16 @@ def apply_choices(choices: SetupChoices) -> None:
 
     ensure_project_layout(PROJECT_ROOT)
     env_path = generate_env_file(PROJECT_ROOT)
+    safe_site_name = ''.join(ch for ch in (choices.site_name or '') if ord(ch) >= 32 and ch != '\x7f').strip()[:60]
+    choices.site_name = safe_site_name
+    quoted_site_name = "'" + safe_site_name.replace("'", "") + "'"
 
     lines = env_path.read_text(encoding='utf-8').splitlines()
     updated: list[str] = []
     seen = set()
     replacements = {
         'EASYOJ_PORT': str(choices.port),
-        'EASYOJ_SITE_NAME': choices.site_name,
+        'EASYOJ_SITE_NAME': quoted_site_name,
     }
     for line in lines:
         key = line.split('=', 1)[0].strip() if '=' in line else ''
@@ -146,6 +158,22 @@ def apply_choices(choices: SetupChoices) -> None:
     for key, value in replacements.items():
         if key not in seen:
             updated.append(f'{key}={value}')
-    env_path.write_text('\n'.join(updated) + '\n', encoding='utf-8', newline='\n')
+    if env_path.is_symlink():
+        raise ValueError(f'Refusing to overwrite symlink .env file: {env_path}')
+    tmp_path = env_path.parent / f'.env.{os.getpid()}.{secrets.token_hex(6)}.tmp'
+    payload_bytes = ('\n'.join(updated) + '\n').encode('utf-8')
+    if os.name != 'nt':
+        fd = os.open(
+            str(tmp_path),
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0),
+            0o600,
+        )
+        with os.fdopen(fd, 'wb') as fh:
+            fh.write(payload_bytes)
+            fh.flush()
+            os.fsync(fh.fileno())
+    else:
+        tmp_path.write_bytes(payload_bytes)
+    os.replace(tmp_path, env_path)
     os.environ['EASYOJ_PORT'] = str(choices.port)
-    os.environ['EASYOJ_SITE_NAME'] = choices.site_name
+    os.environ['EASYOJ_SITE_NAME'] = safe_site_name

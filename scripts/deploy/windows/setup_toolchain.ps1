@@ -47,26 +47,33 @@ function Build-UrlCandidates {
         [switch]$ChinaMirror
     )
 
-    # Official plus several China reverse-proxies. Rank-UrlCandidates picks by probe speed.
+    # Official URL first; add China reverse-proxies only when -ChinaMirror is requested.
     $urls = New-Object System.Collections.Generic.List[string]
     $urls.Add($PrimaryUrl)
-    $urls.Add("https://ghfast.top/$PrimaryUrl")
-    $urls.Add("https://ghproxy.cn/$PrimaryUrl")
-    $urls.Add("https://mirror.ghproxy.com/$PrimaryUrl")
-    $urls.Add("https://gh-proxy.com/$PrimaryUrl")
-    if ($PrimaryUrl -match '^https://github.com/') {
-        $urls.Add(($PrimaryUrl -replace '^https://github.com/', 'https://kkgithub.com/'))
+    if ($ChinaMirror) {
+        $urls.Add("https://ghfast.top/$PrimaryUrl")
+        $urls.Add("https://ghproxy.cn/$PrimaryUrl")
+        $urls.Add("https://mirror.ghproxy.com/$PrimaryUrl")
+        $urls.Add("https://gh-proxy.com/$PrimaryUrl")
+        if ($PrimaryUrl -match '^https://github.com/') {
+            $urls.Add(($PrimaryUrl -replace '^https://github.com/', 'https://kkgithub.com/'))
+        }
     }
     return $urls
 }
 
 function Build-PythonUrlCandidates {
-    param([string]$PrimaryUrl)
+    param(
+        [string]$PrimaryUrl,
+        [switch]$ChinaMirror
+    )
 
     $urls = New-Object System.Collections.Generic.List[string]
     $urls.Add($PrimaryUrl)
-    $urls.Add("https://mirrors.huaweicloud.com/python/3.11.9/python-3.11.9-embed-amd64.zip")
-    $urls.Add("https://cdn.npmmirror.com/binaries/python/3.11.9/python-3.11.9-embed-amd64.zip")
+    if ($ChinaMirror) {
+        $urls.Add("https://mirrors.huaweicloud.com/python/3.11.9/python-3.11.9-embed-amd64.zip")
+        $urls.Add("https://cdn.npmmirror.com/binaries/python/3.11.9/python-3.11.9-embed-amd64.zip")
+    }
     return $urls
 }
 
@@ -356,6 +363,23 @@ if (-not $Force -and (Test-Path -LiteralPath $verificationMarker -PathType Leaf)
             $record.python_sha256 -ne $PythonSha256) {
             throw "The verification record does not match the pinned toolchain hashes."
         }
+        $preGpp = Join-Path $mingwOut "bin\g++.exe"
+        $preJavac = Join-Path $jdkOut "bin\javac.exe"
+        if (-not (Test-Path -LiteralPath $preJavac -PathType Leaf)) {
+            $preJavacCand = Get-ChildItem -Path $jdkOut -Recurse -Filter javac.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($preJavacCand) { $preJavac = $preJavacCand.FullName }
+        }
+        $prePy = Join-Path $runtimeOut "python.exe"
+        if (-not (Test-Path -LiteralPath $preGpp -PathType Leaf) -or
+            -not (Test-Path -LiteralPath $preJavac -PathType Leaf) -or
+            -not (Test-Path -LiteralPath $prePy -PathType Leaf)) {
+            throw "One or more verified toolchain binaries are missing."
+        }
+        if ($record.gpp_sha256 -ne (Get-FileHash -LiteralPath $preGpp -Algorithm SHA256).Hash.ToLowerInvariant() -or
+            $record.javac_sha256 -ne (Get-FileHash -LiteralPath $preJavac -Algorithm SHA256).Hash.ToLowerInvariant() -or
+            $record.python_exe_sha256 -ne (Get-FileHash -LiteralPath $prePy -Algorithm SHA256).Hash.ToLowerInvariant()) {
+            throw "Installed toolchain binaries changed after verification."
+        }
     } catch {
         Write-Host "Toolchain verification record is invalid; verified repair will be performed." -ForegroundColor Yellow
         $Force = $true
@@ -374,15 +398,15 @@ if ((Test-Path -LiteralPath $gppExisting -PathType Leaf) -and -not $Force) {
     $unpackDir = Join-Path $tempDir "mingw_unpack"
     Expand-Zip -ZipPath $mingwZip -Destination $unpackDir
 
+    if (Test-Path -LiteralPath $mingwOut) {
+        Remove-Item -Recurse -Force -LiteralPath $mingwOut
+    }
     $child = Get-SingleChildDir -Path $unpackDir
     if ($child -and (Test-Path -LiteralPath (Join-Path $child "mingw64"))) {
         Move-Item -Force -LiteralPath (Join-Path $child "mingw64") -Destination $mingwOut
     } elseif (Test-Path -LiteralPath (Join-Path $unpackDir "mingw64")) {
         Move-Item -Force -LiteralPath (Join-Path $unpackDir "mingw64") -Destination $mingwOut
     } else {
-        if (Test-Path -LiteralPath $mingwOut) {
-            Remove-Item -Recurse -Force -LiteralPath $mingwOut
-        }
         Move-Item -Force -LiteralPath $unpackDir -Destination $mingwOut
     }
 }
@@ -408,7 +432,7 @@ $pythonExisting = Join-Path $runtimeOut "python.exe"
 if ((Test-Path -LiteralPath $pythonExisting -PathType Leaf) -and -not $Force) {
     Write-Host "Embedded Python already exists at $runtimeOut (use -Force to reinstall)."
 } else {
-    $pythonUrls = Build-PythonUrlCandidates -PrimaryUrl $PythonUrl
+    $pythonUrls = Build-PythonUrlCandidates -PrimaryUrl $PythonUrl -ChinaMirror:$UseChinaMirror
     Download-VerifiedFile -Urls $pythonUrls -OutFile $pythonZip -ExpectedHash $PythonSha256
     Expand-Zip -ZipPath $pythonZip -Destination $runtimeOut
 }

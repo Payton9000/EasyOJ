@@ -1,20 +1,16 @@
+from app.utils.time_utils import utc_now
 from datetime import datetime
 from datetime import timedelta
 
 from app import db
-from app.models.contest import Contest
 from app.models.contest_participant import ContestParticipant
 from app.models.contest_problem import ContestProblem
 from app.models.submission import Submission
 from tests.utils import create_problem
 from tests.utils import create_user
+from tests.utils import login
+from tests.utils import make_contest
 from tests.utils import write_testcases
-
-
-def _login(client, username, password):
-    return client.post(
-        '/login', data={'username': username, 'password': password}, follow_redirects=True
-    )
 
 
 def test_hidden_problem_submit_returns_404_for_non_admin(client, app):
@@ -26,7 +22,7 @@ def test_hidden_problem_submit_returns_404_for_non_admin(client, app):
         problem_id = problem.id
         write_testcases(app.config['BASE_DIR'], problem_id, [('1 2', '3')])
 
-    _login(client, 'hidden_user', 'password123')
+    login(client, 'hidden_user', 'password123')
 
     res = client.post(
         f'/problem/{problem_id}/submit',
@@ -44,7 +40,7 @@ def test_hidden_problem_submit_allowed_for_admin(client, app):
         problem_id = problem.id
         write_testcases(app.config['BASE_DIR'], problem_id, [('1 2', '3')])
 
-    _login(client, 'hidden_admin', 'password123')
+    login(client, 'hidden_admin', 'password123')
 
     res = client.post(
         f'/problem/{problem_id}/submit',
@@ -59,13 +55,12 @@ def test_running_contest_problem_blocked_from_regular_submit(client, app):
         admin = create_user('contest_admin', 'contest_admin@example.com', role='admin')
         user = create_user('contest_user', 'contest_user@example.com')
 
-        now = datetime.utcnow()
-        contest = Contest(
-            title='Block Contest',
+        now = utc_now()
+        contest = make_contest(
+            'Block Contest',
+            admin.id,
             start_time=now - timedelta(hours=1),
             end_time=now + timedelta(hours=1),
-            is_public=True,
-            created_by=admin.id,
         )
         db.session.add(contest)
         db.session.flush()
@@ -89,7 +84,7 @@ def test_running_contest_problem_blocked_from_regular_submit(client, app):
 
         write_testcases(app.config['BASE_DIR'], problem_id, [('1 2', '3')])
 
-    _login(client, 'contest_user', 'password123')
+    login(client, 'contest_user', 'password123')
 
     res = client.post(
         f'/problem/{problem_id}/submit',
@@ -97,8 +92,7 @@ def test_running_contest_problem_blocked_from_regular_submit(client, app):
         follow_redirects=True,
     )
     assert res.status_code == 200
-    body = res.data.decode('utf-8')
-    assert 'contest' in body.lower() or 'submit' not in body.lower() or 'error' in body.lower()
+    assert res.request.path == f'/contest/{contest_id}/problem/A'
 
 
 def test_problem_in_running_and_pending_contests_redirects_to_running(client, app):
@@ -106,23 +100,21 @@ def test_problem_in_running_and_pending_contests_redirects_to_running(client, ap
         admin = create_user('multi_contest_admin', 'multi_contest_admin@example.com', role='admin')
         user = create_user('multi_contest_user', 'multi_contest_user@example.com')
 
-        now = datetime.utcnow()
-        pending = Contest(
-            title='Pending Contest A',
+        now = utc_now()
+        pending = make_contest(
+            'Pending Contest A',
+            admin.id,
             start_time=now + timedelta(hours=2),
             end_time=now + timedelta(hours=3),
-            is_public=True,
-            created_by=admin.id,
         )
         db.session.add(pending)
         db.session.flush()
 
-        running = Contest(
-            title='Running Contest B',
+        running = make_contest(
+            'Running Contest B',
+            admin.id,
             start_time=now - timedelta(hours=1),
             end_time=now + timedelta(hours=1),
-            is_public=True,
-            created_by=admin.id,
         )
         db.session.add(running)
         db.session.flush()
@@ -144,7 +136,7 @@ def test_problem_in_running_and_pending_contests_redirects_to_running(client, ap
 
         write_testcases(app.config['BASE_DIR'], problem_id, [('1 2', '3')])
 
-    _login(client, 'multi_contest_user', 'password123')
+    login(client, 'multi_contest_user', 'password123')
 
     res = client.post(
         f'/problem/{problem_id}/submit',
@@ -160,13 +152,12 @@ def test_running_contest_participant_cannot_bypass_with_api(client, app, monkeyp
         admin = create_user('api_contest_admin', 'api_contest_admin@example.com', role='admin')
         user = create_user('api_contest_user', 'api_contest_user@example.com')
 
-        now = datetime.utcnow()
-        contest = Contest(
-            title='API Isolation Contest',
+        now = utc_now()
+        contest = make_contest(
+            'API Isolation Contest',
+            admin.id,
             start_time=now - timedelta(hours=1),
             end_time=now + timedelta(hours=1),
-            is_public=True,
-            created_by=admin.id,
         )
         db.session.add(contest)
         db.session.flush()
@@ -187,7 +178,7 @@ def test_running_contest_participant_cannot_bypass_with_api(client, app, monkeyp
         problem_id = problem.id
         user_id = user.id
 
-    _login(client, 'api_contest_user', 'password123')
+    login(client, 'api_contest_user', 'password123')
     monkeypatch.setattr(app.judge_engine, 'submit_judge_task', lambda submission_id: True)
 
     response = client.post(

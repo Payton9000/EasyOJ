@@ -2,13 +2,8 @@ import json
 
 from tests.utils import create_problem
 from tests.utils import create_user
+from tests.utils import login
 from tests.utils import write_testcases
-
-
-def _login(client, username, password):
-    return client.post(
-        '/login', data={'username': username, 'password': password}, follow_redirects=True
-    )
 
 
 def test_api_submit_requires_csrf_header_when_enabled(client, app, monkeypatch):
@@ -80,7 +75,7 @@ def test_api_unknown_problem_returns_json_404(client, app):
     with app.app_context():
         create_user('json404_user', 'json404@example.com')
 
-    _login(client, 'json404_user', 'password123')
+    login(client, 'json404_user', 'password123')
 
     res = client.get('/api/problems/999999')
     assert res.status_code == 404

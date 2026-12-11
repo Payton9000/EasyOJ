@@ -1,4 +1,12 @@
+import os
+
+import pytest
+
 from app.judge import sandbox
+
+pytestmark = pytest.mark.skipif(
+    os.name != 'nt', reason='Windows-only launcher or AppContainer behaviour'
+)
 
 
 def test_output_reader_drains_pipe_after_truncation(monkeypatch):

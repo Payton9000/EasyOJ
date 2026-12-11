@@ -42,3 +42,10 @@ Thumbs.db
 # Local slide decks. README screenshots live in docs/images/.
 *.pptx
 *.ppt
+
+# Judge engine lease files
+*.engine.lock
+
+# Local compiled Linux batch shim & autonomous maintenance state
+/app/judge/easyoj_shim
+/.easyoj_autonomous_state.md

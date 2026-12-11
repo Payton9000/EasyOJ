@@ -22,5 +22,6 @@ test('result tabs support the complete keyboard navigation contract', () => {
     assert.match(source, /ArrowRight/);
     assert.match(source, /event\.key === 'Home'/);
     assert.match(source, /event\.key === 'End'/);
-    assert.match(source, /aria-activedescendant/);
+    assert.match(source, /aria-selected/);
+    assert.match(source, /tabindex/);
 });

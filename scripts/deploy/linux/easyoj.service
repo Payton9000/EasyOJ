@@ -1,0 +1,36 @@
+[Unit]
+Description=EasyOJ online judge
+After=network.target
+
+[Service]
+Type=simple
+User=easyoj
+Group=easyoj
+WorkingDirectory=/opt/easyoj
+Environment=EASYOJ_HOST=0.0.0.0
+EnvironmentFile=/opt/easyoj/.env
+ExecStart=/opt/easyoj/.venv/bin/python run.py production
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=25
+# The judge needs unprivileged user namespaces for bubblewrap, not root.
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+# Runtime data is the only writable tree; the code and toolchains stay read-only.
+ProtectSystem=strict
+ReadWritePaths=/opt/easyoj/data
+# Do not let a submission exhaust the host through io_uring.
+SystemCallFilter=~io_uring_setup io_uring_enter io_uring_register
+
+# Size these to the classroom host. Each case can use its memory limit plus two
+# tmpfs mounts; the in-process guard reserves memory but tmpfs/shmem needs a
+# cgroup ceiling to be fully accounted.
+MemoryHigh=4G
+MemoryMax=5G
+MemorySwapMax=0
+TasksMax=1024
+OOMPolicy=continue
+
+[Install]
+WantedBy=multi-user.target

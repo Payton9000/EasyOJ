@@ -1,10 +1,14 @@
 from datetime import datetime
 from datetime import timedelta
+from functools import partial
 from io import BytesIO
 
 from app import db
 from app.models.user import User
 from app.services.account_service import AccountService
+from tests.utils import login_admin
+
+admin_login = partial(login_admin, password='abc12345', follow_redirects=False, expected_status=302)
 
 
 def _create_admin(username, email):
@@ -15,17 +19,12 @@ def _create_admin(username, email):
     return user
 
 
-def _login_admin(client, username):
-    response = client.post('/login', data={'username': username, 'password': 'abc12345'})
-    assert response.status_code == 302
-
-
 def test_admin_cannot_disable_self(client, app):
     with app.app_context():
         admin = _create_admin('self_admin', 'self-admin@example.com')
         admin_id = admin.id
 
-    _login_admin(client, 'self_admin')
+    admin_login(client, 'self_admin')
     response = client.post(f'/admin/user/{admin_id}/toggle_active')
 
     assert response.status_code == 302
@@ -55,7 +54,7 @@ def test_password_reset_is_one_time_and_forces_change(client, app):
         db.session.commit()
         target_id = target.id
 
-    _login_admin(client, 'reset_admin')
+    admin_login(client, 'reset_admin')
     response = client.post(f'/admin/user/{target_id}/reset_password')
 
     assert response.status_code == 200
@@ -78,9 +77,9 @@ def test_disabled_user_session_is_revoked_on_next_request(client, app):
         user_id = user.id
 
     user_client = app.test_client()
-    _login_admin(user_client, 'disable_target')
+    admin_login(user_client, 'disable_target')
 
-    _login_admin(client, 'disable_admin')
+    admin_login(client, 'disable_admin')
     response = client.post(f'/admin/user/{user_id}/toggle_active')
     assert response.status_code == 302
 
@@ -105,21 +104,21 @@ def test_reset_password_forces_existing_session_to_change_password(client, app):
         user_id = user.id
 
     user_client = app.test_client()
-    _login_admin(user_client, 'force_target')
-    _login_admin(client, 'force_admin')
+    admin_login(user_client, 'force_target')
+    admin_login(client, 'force_admin')
     response = client.post(f'/admin/user/{user_id}/reset_password')
     assert response.status_code == 200
 
     browser_response = user_client.get('/submissions', follow_redirects=False)
     assert browser_response.status_code == 302
-    assert '/change-password' in browser_response.headers['Location']
+    assert '/login' in browser_response.headers['Location']
 
 
 def test_admin_input_limits_are_normalized(client, app):
     with app.app_context():
         _create_admin('input_admin', 'input-admin@example.com')
 
-    _login_admin(client, 'input_admin')
+    admin_login(client, 'input_admin')
     problem_response = client.post(
         '/admin/problem/create',
         data={
@@ -148,7 +147,7 @@ def test_negative_contest_capacity_is_rejected_and_input_is_preserved(client, ap
     with app.app_context():
         _create_admin('contest_input_admin', 'contest-input@example.com')
 
-    _login_admin(client, 'contest_input_admin')
+    admin_login(client, 'contest_input_admin')
     start = (datetime.now() + timedelta(hours=2)).replace(microsecond=0)
     end = start + timedelta(hours=2)
     response = client.post(
@@ -180,7 +179,7 @@ def test_testcase_upload_with_missing_filenames_is_rejected_cleanly(client, app)
         db.session.commit()
         problem_id = problem.id
 
-    _login_admin(client, 'upload_admin')
+    admin_login(client, 'upload_admin')
     response = client.post(
         f'/admin/problem/{problem_id}/upload_testcase',
         data={

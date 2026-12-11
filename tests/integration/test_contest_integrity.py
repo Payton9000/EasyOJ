@@ -1,3 +1,4 @@
+from app.utils.time_utils import utc_now
 from datetime import datetime
 from datetime import timedelta
 
@@ -8,16 +9,13 @@ from app.models.contest_problem import ContestProblem
 from app.models.submission import Submission
 from tests.utils import create_problem
 from tests.utils import create_user
-
-
-def _login(client, username):
-    return client.post('/login', data={'username': username, 'password': 'password123'})
+from tests.utils import login
 
 
 def _create_ranked_contest(*, title, sealed, ended=False):
     admin = create_user(f'{title}_admin', f'{title}_admin@example.com', role='admin')
     user = create_user(f'{title}_student', f'{title}_student@example.com')
-    now = datetime.utcnow()
+    now = utc_now()
     if ended:
         start_time = now - timedelta(hours=2)
         end_time = now - timedelta(hours=1)
@@ -74,7 +72,7 @@ def test_running_sealed_ranklist_hides_rows_from_public_and_participants(client,
     assert 'Ranklist is sealed until the contest ends.' in anonymous.get_data(as_text=True)
     assert f'<td>{username}</td>' not in anonymous.get_data(as_text=True)
 
-    _login(client, username)
+    login(client, username, follow_redirects=False)
     participant = client.get(f'/contest/{contest_id}/ranklist')
     assert participant.status_code == 200
     assert f'<td>{username}</td>' not in participant.get_data(as_text=True)
@@ -87,7 +85,7 @@ def test_admin_can_view_running_sealed_ranklist(client, app):
             sealed=True,
         )
 
-    _login(client, admin_username)
+    login(client, admin_username, follow_redirects=False)
     response = client.get(f'/contest/{contest_id}/ranklist')
 
     assert response.status_code == 200

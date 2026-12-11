@@ -1,5 +1,6 @@
 """Automatic startup must be installable by a teacher with no admin rights."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -11,6 +12,10 @@ if str(DEPLOY_DIR) not in sys.path:
     sys.path.insert(0, str(DEPLOY_DIR))
 
 autostart = pytest.importorskip('autostart')
+
+pytestmark = pytest.mark.skipif(
+    os.name != 'nt', reason='Windows-only launcher or AppContainer behaviour'
+)
 
 
 def test_launcher_prefers_pythonw_so_no_console_appears():

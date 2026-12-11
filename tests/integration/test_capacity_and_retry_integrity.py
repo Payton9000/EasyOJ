@@ -1,3 +1,4 @@
+from app.utils.time_utils import utc_now
 """Regressions for a participant cap that could be overshot and for retry state.
 
 Both bugs were invisible in normal use: the cap only broke under concurrency, and
@@ -14,16 +15,12 @@ from app.models.judge_task import JudgeTask
 from app.models.submission import Submission
 from tests.utils import create_problem
 from tests.utils import create_user
-
-
-def _login(client, username, password='password123'):
-    return client.post(
-        '/login', data={'username': username, 'password': password}, follow_redirects=True
-    )
+from tests.utils import login
+from tests.utils import set_locale
 
 
 def _pending_contest(admin_id, title, max_participants):
-    now = datetime.utcnow()
+    now = utc_now()
     contest = Contest(
         title=title,
         description='cap test',
@@ -58,7 +55,7 @@ def test_registration_cap_holds_when_the_precheck_passes(client, app, monkeypatc
     # Stands in for the racing request whose pre-check ran before the first commit.
     monkeypatch.setattr(Contest, 'is_registration_open', property(lambda self: True))
 
-    _login(client, 'cap_second')
+    login(client, 'cap_second')
     response = client.post(f'/contest/{contest_id}/register', follow_redirects=True)
     assert response.status_code == 200
 
@@ -77,7 +74,7 @@ def test_admin_add_participant_respects_the_cap(client, app):
         db.session.commit()
         contest_id = contest.id
 
-    _login(client, 'cap_admin2')
+    login(client, 'cap_admin2')
     client.post(
         f'/admin/contest/{contest_id}/participant/add',
         data={'username': 'cap_b'},
@@ -94,7 +91,8 @@ def test_admin_add_participant_reports_an_empty_username(client, app):
         contest = _pending_contest(admin.id, 'Empty Name Contest', max_participants=0)
         contest_id = contest.id
 
-    _login(client, 'cap_admin3')
+    login(client, 'cap_admin3')
+    set_locale(client, 'zh-CN')
     response = client.post(
         f'/admin/contest/{contest_id}/participant/add',
         data={'username': '   '},
@@ -103,7 +101,8 @@ def test_admin_add_participant_reports_an_empty_username(client, app):
 
     assert response.status_code == 200
     body = response.get_data(as_text=True)
-    # Saying "user not found" for a blank box misdiagnosed the problem.
+    # A blank box must ask for a username, not claim the user does not exist.
+    assert '请先输入用户名' in body
     assert '用户不存在' not in body
 
 
@@ -126,7 +125,7 @@ def test_retry_clears_metrics_from_the_failed_attempt(app):
             memory_used=4096,
             test_case_passed=2,
             test_case_total=5,
-            judged_at=datetime.utcnow(),
+            judged_at=utc_now(),
             error_message='transient worker crash',
         )
         db.session.add(submission)
@@ -136,7 +135,12 @@ def test_retry_clears_metrics_from_the_failed_attempt(app):
         db.session.commit()
 
         service = app.judge_engine.execution_service
-        assert service.handle_task_failure(task, submission, 'boom', retryable=True) is True
+        assert (
+            service.handle_task_failure(
+                task, submission, 'boom', retryable=True, expected_status='Running'
+            )
+            is True
+        )
 
         refreshed = db.session.get(Submission, submission.id)
         assert refreshed.status == 'Queued'

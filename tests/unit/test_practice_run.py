@@ -45,4 +45,56 @@ def test_practice_run_pauses_before_execution_when_host_is_under_pressure(app):
     )
 
     assert result.status == 'Busy'
-    assert result.error == 'Host is busy: host available memory is low'
+    assert result.error == 'Judge host is currently busy, please retry shortly'
+    assert 'available memory' not in result.error
+
+
+def test_practice_run_reuses_compiled_artifacts_for_identical_source(app, monkeypatch):
+    import os
+    import stat
+    import sys
+
+    from app.judge import practice
+
+    calls = []
+
+    class FakeCompiler:
+        def __init__(self, _app):
+            pass
+
+        def compile(self, _source_path, _language, work_dir):
+            calls.append(1)
+            target = os.path.join(work_dir, 'main.exe')
+            with open(target, 'wb') as handle:
+                handle.write(b'FAKE-BINARY')
+            os.chmod(target, 0o755)
+            return {'success': True, 'error': '', 'executable': ''}
+
+    class FakeExecutor:
+        def __init__(self, _app):
+            pass
+
+        def execute(self, work_dir, _language, _input_data, _time_limit, _memory_limit):
+            target = os.path.join(work_dir, 'main.exe')
+            assert os.path.exists(target)
+            if sys.platform != 'win32':
+                assert os.stat(target).st_mode & stat.S_IXUSR
+            return {
+                'status': 'OK',
+                'output': '3',
+                'error': '',
+                'time_used': 1,
+                'memory_used': 1,
+            }
+
+    monkeypatch.setattr(practice, 'Compiler', FakeCompiler)
+    monkeypatch.setattr(practice, 'Executor', FakeExecutor)
+    service = PracticeRunService(app)
+    problem = type('Problem', (), {'time_limit': 1000, 'memory_limit': 256})()
+
+    first = service.run(problem, 'cpp', 'int main(){}', '1 2')
+    second = service.run(problem, 'cpp', 'int main(){}', '1 2')
+    third = service.run(problem, 'cpp', 'int main(){return 0;}', '1 2')
+
+    assert first.status == second.status == third.status == 'OK'
+    assert len(calls) == 2

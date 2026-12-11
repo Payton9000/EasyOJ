@@ -211,8 +211,9 @@ def _set_contest_running(app, contest_id):
         contest = db.session.get(Contest, contest_id)
         if contest is None:
             raise DemoError('contest disappeared before it started')
-        contest.start_time = datetime.utcnow() - timedelta(seconds=1)
-        contest.end_time = datetime.utcnow() + timedelta(minutes=10)
+        from app.utils.time_utils import utc_now
+        contest.start_time = utc_now() - timedelta(seconds=1)
+        contest.end_time = utc_now() + timedelta(minutes=10)
         db.session.commit()
         if contest.status != 'Running':
             raise DemoError(

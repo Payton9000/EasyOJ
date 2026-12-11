@@ -1,11 +1,13 @@
 {% extends "base.html" %}
 
 {% block title %}{{ t('admin.title') }} - {{ config['SITE_NAME'] }}{% endblock %}
+{% block extra_head %}<script defer src="{{ asset_url('js/admin.js') }}"></script>{% endblock %}
 
 {% block content %}
 <div class="admin-layout">
-    <aside class="admin-sidebar" aria-label="{{ t('admin.navigation') }}">
+    <aside class="admin-sidebar">
         <div class="admin-sidebar-title">{{ t('admin.title') }}</div>
+        <nav class="admin-nav" aria-label="{{ t('admin.navigation') }}">
         {#- Substring matching lit two entries at once: admin.contest_problems
             contains both "problem" and "contest". Map endpoints explicitly. -#}
         {% set nav_map = {
@@ -29,6 +31,7 @@
         <a href="{{ url_for('admin.users_list') }}" class="{% if section == 'users' %}active{% endif %}" {% if section == 'users' %}aria-current="page"{% endif %}>{{ t('admin.users') }}</a>
         <a href="{{ url_for('admin.submissions_list') }}" class="{% if section == 'submissions' %}active{% endif %}" {% if section == 'submissions' %}aria-current="page"{% endif %}>{{ t('admin.submissions') }}</a>
         <a href="{{ url_for('admin.judge_status') }}" class="{% if section == 'judge' %}active{% endif %}" {% if section == 'judge' %}aria-current="page"{% endif %}>{{ t('admin.judge_status') }}</a>
+            </nav>
     </aside>
     <section class="admin-content">
         {% block admin_content %}{% endblock %}

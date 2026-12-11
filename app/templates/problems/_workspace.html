@@ -6,7 +6,7 @@
     class="coding-workspace"
     data-coding-workspace
     data-workspace-key="{{ workspace_key }}"
-    data-draft-scope="{{ 'user:' ~ current_user.get_id() if can_submit else '' }}"
+    data-draft-scope="{{ 'user:' ~ current_user.id if can_submit else '' }}"
     data-problem-id="{{ problem.id }}"
     data-authenticated="{{ 'true' if can_submit else 'false' }}"
     data-csrf-token="{{ csrf_token() }}"
@@ -17,8 +17,11 @@
     data-draft-submitted="{{ t('workspace.draft_submitted') }}"
     data-draft-restored="{{ t('workspace.draft_restored') }}"
     data-draft-carried="{{ t('workspace.draft_carried') }}"
+    data-draft-save-failed="{{ t('workspace.draft_save_failed') }}"
+    data-output-truncated="{{ t('workspace.output_truncated') }}"
     data-confirm-clear-draft="{{ t('workspace.confirm_clear_draft') }}"
     data-ready="{{ t('workspace.ready') }}"
+    data-code-required="{{ t('workspace.code_required') }}"
     data-running="{{ t('workspace.running') }}"
     data-submitting="{{ t('workspace.submitting') }}"
     data-request-failed="{{ t('workspace.request_failed') }}"
@@ -51,37 +54,37 @@
         <div class="problem-meta workspace-meta">
             <span>{{ t('workspace.time_limit') }}: <strong>{{ problem.time_limit }} ms</strong></span>
             <span>{{ t('workspace.memory_limit') }}: <strong>{{ problem.memory_limit }} MB</strong></span>
-            <span>{{ t('workspace.difficulty') }}: <strong class="diff-{{ problem.difficulty }}">{{ problem.difficulty | capitalize }}</strong></span>
+            <span>{{ t('workspace.difficulty') }}: <strong class="diff-{{ problem.difficulty }}">{{ t('problems.' ~ problem.difficulty) }}</strong></span>
             {% if problem.source %}<span>{{ t('workspace.source') }}: <strong>{{ problem.source }}</strong></span>{% endif %}
         </div>
 
         <div class="workspace-statement-body">
             <h2 class="workspace-section-title">{{ t('workspace.statement') }}</h2>
             <section class="problem-section">
-                <h2>{{ t('workspace.description') }}</h2>
+                <h3>{{ t('workspace.description') }}</h3>
                 <div class="problem-text">{{ problem.description }}</div>
             </section>
             {% if problem.input_description %}
             <section class="problem-section">
-                <h2>{{ t('workspace.input') }}</h2>
+                <h3>{{ t('workspace.input') }}</h3>
                 <div class="problem-text">{{ problem.input_description }}</div>
             </section>
             {% endif %}
             {% if problem.output_description %}
             <section class="problem-section">
-                <h2>{{ t('workspace.expected_output') }}</h2>
+                <h3>{{ t('workspace.expected_output') }}</h3>
                 <div class="problem-text">{{ problem.output_description }}</div>
             </section>
             {% endif %}
             {% if problem.sample_input %}
             <section class="problem-section">
-                <h2>{{ t('workspace.sample_input') }}</h2>
+                <h3>{{ t('workspace.sample_input') }}</h3>
                 <pre>{{ problem.sample_input }}</pre>
             </section>
             {% endif %}
             {% if problem.sample_output %}
             <section class="problem-section">
-                <h2>{{ t('workspace.sample_output') }}</h2>
+                <h3>{{ t('workspace.sample_output') }}</h3>
                 <pre>{{ problem.sample_output }}</pre>
             </section>
             {% endif %}
@@ -153,15 +156,15 @@
                 >{{ t('workspace.submit') }}</button>
                 <button class="btn btn-link" type="button" data-clear-draft>{{ t('workspace.clear_draft') }}</button>
                 {% if not can_submit %}
-                    <a class="workspace-login-link" href="{{ url_for('web.login') }}">{{ t('workspace.login_to_submit') }}</a>
+                    <a class="workspace-login-link" href="{{ url_for('web.login', next=request.path) }}">{{ t('workspace.login_to_submit') }}</a>
                 {% endif %}
             </div>
         </form>
 
-        <section id="run-result" class="workspace-result" data-run-result aria-live="polite" aria-busy="false">
+        <section id="run-result" class="workspace-result" data-run-result aria-busy="false">
             <div class="workspace-result-header">
                 <h2>{{ t('workspace.output') }}</h2>
-                <span class="workspace-result-status" data-result-status>{{ t('workspace.ready') }}</span>
+                <span class="workspace-result-status" data-result-status role="status" aria-live="polite">{{ t('workspace.ready') }}</span>
             </div>
             <div class="workspace-result-tabs" role="tablist" aria-label="{{ t('workspace.result') }}">
                 <button id="run-output-tab" type="button" class="workspace-result-tab is-active" role="tab" tabindex="0" aria-selected="true" aria-controls="run-output" data-result-tab="output">{{ t('workspace.console') }}</button>

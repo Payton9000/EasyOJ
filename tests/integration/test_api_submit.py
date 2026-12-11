@@ -1,28 +1,11 @@
 import json
-import time
 
 from app import db
 from tests.utils import create_problem
 from tests.utils import create_user
+from tests.utils import login
+from tests.utils import poll_submission
 from tests.utils import write_testcases
-
-
-def _login(client, username, password):
-    return client.post(
-        '/login', data={'username': username, 'password': password}, follow_redirects=True
-    )
-
-
-def _poll_submission(client, submission_id, timeout_s=10):
-    deadline = time.time() + timeout_s
-    while time.time() < deadline:
-        res = client.get(f'/api/submission/{submission_id}')
-        data = res.get_json()
-        status = data['data']['status']
-        if status not in ('Pending', 'Queued', 'Judging'):
-            return data['data']
-        time.sleep(0.2)
-    return data['data']
 
 
 def test_submit_ac_and_wa(client, app):
@@ -31,7 +14,7 @@ def test_submit_ac_and_wa(client, app):
         problem_id = create_problem('Sum Test').id
         write_testcases(app.config['BASE_DIR'], problem_id, [('1 2', '3'), ('10 20', '30')])
 
-    _login(client, 'tester1', 'password123')
+    login(client, 'tester1', 'password123')
 
     code_ac = """
 import sys
@@ -48,7 +31,7 @@ if nums:
     assert res.status_code == 200
     submission_id = res.get_json()['data']['submission_id']
 
-    result = _poll_submission(client, submission_id)
+    result = poll_submission(client, submission_id)
     assert result['status'] == 'AC'
 
     code_wa = """
@@ -63,7 +46,7 @@ print(0)
     assert res.status_code == 200
     submission_id = res.get_json()['data']['submission_id']
 
-    result = _poll_submission(client, submission_id)
+    result = poll_submission(client, submission_id)
     assert result['status'] == 'WA'
 
 
@@ -76,7 +59,7 @@ def test_submit_tle(client, app):
         problem_id = problem.id
         write_testcases(app.config['BASE_DIR'], problem_id, [('1 2', '3')])
 
-    _login(client, 'tester_tle', 'password123')
+    login(client, 'tester_tle', 'password123')
 
     code_tle = """
 import time
@@ -92,17 +75,17 @@ while True:
     assert res.status_code == 200
     submission_id = res.get_json()['data']['submission_id']
 
-    result = _poll_submission(client, submission_id, timeout_s=15)
+    result = poll_submission(client, submission_id, timeout_s=15)
     assert result['status'] == 'TLE'
 
 
-def test_submit_re_or_ce(client, app):
+def test_python_syntax_error_is_ce(client, app):
     with app.app_context():
         create_user('tester_re', 'tester_re@example.com')
         problem_id = create_problem('RE Test').id
         write_testcases(app.config['BASE_DIR'], problem_id, [('1 2', '3')])
 
-    _login(client, 'tester_re', 'password123')
+    login(client, 'tester_re', 'password123')
 
     code_re = """
 def bad_func()
@@ -116,5 +99,5 @@ def bad_func()
     assert res.status_code == 200
     submission_id = res.get_json()['data']['submission_id']
 
-    result = _poll_submission(client, submission_id)
-    assert result['status'] in ('RE', 'CE')
+    result = poll_submission(client, submission_id)
+    assert result['status'] == 'CE'

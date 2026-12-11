@@ -26,16 +26,22 @@ def test_sqlite_migrations_are_versioned_and_idempotent(tmp_path):
 
 
 def test_sqlite_migrations_fail_closed_when_lock_is_held(tmp_path):
+    from app.utils.startup_maintenance import _release_os_lock, _try_acquire_os_lock
+
     database = tmp_path / 'database.db'
     lock_path = database.with_name(database.name + '.migration.lock')
-    lock_path.write_text('test lock', encoding='utf-8')
-
-    with pytest.raises(RuntimeError, match='migration lock'):
-        run_sqlite_migrations(str(database), [], timeout_seconds=0.02)
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        assert _try_acquire_os_lock(fd) is True
+        with pytest.raises(RuntimeError, match='migration lock'):
+            run_sqlite_migrations(str(database), [], timeout_seconds=0.05)
+    finally:
+        _release_os_lock(fd)
+        os.close(fd)
 
 
 def test_retention_cleanup_is_bounded_to_expected_root(tmp_path):
-    from app.utils.retention import cleanup_expired_files
+    from app.utils.startup_maintenance import cleanup_expired_files
 
     root = tmp_path / 'judge_logs'
     root.mkdir()
@@ -50,7 +56,7 @@ def test_retention_cleanup_is_bounded_to_expected_root(tmp_path):
 
 
 def test_stale_judge_workspace_cleanup_is_bounded(tmp_path):
-    from app.utils.retention import cleanup_expired_directories
+    from app.utils.startup_maintenance import cleanup_expired_directories
 
     root = tmp_path / 'temp'
     root.mkdir()
@@ -63,3 +69,24 @@ def test_stale_judge_workspace_cleanup_is_bounded(tmp_path):
 
     assert result.removed_directories == 1
     assert not old_workspace.exists()
+
+
+def test_retention_cleanup_handles_many_files_with_identical_mtimes(tmp_path):
+    """Sorting candidates must not compare DirEntry objects.
+
+    Five thousand log files written in one burst share an mtime; the tie-break has
+    to be deterministic and must not raise TypeError during startup.
+    """
+    from app.utils.startup_maintenance import cleanup_expired_files
+
+    root = tmp_path / 'judge_logs'
+    root.mkdir()
+    for index in range(50):
+        path = root / f'{index:03d}.json'
+        path.write_text('{}', encoding='utf-8')
+        os.utime(path, (0, 0))
+
+    result = cleanup_expired_files(root, max_age_seconds=0, max_files=10)
+
+    assert result.removed_files == 10
+    assert len(list(root.iterdir())) == 40

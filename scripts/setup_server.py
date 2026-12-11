@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import secrets
-import socket
 import threading
 import time
 import webbrowser
@@ -38,7 +37,7 @@ def _load_catalogs() -> dict[str, dict[str, str]]:
     return module.CATALOGS
 
 
-def create_setup_app(*, on_success, defaults: SetupChoices | None = None):
+def create_setup_app(*, on_success, defaults: SetupChoices | None = None, is_finished=None):
     """Standalone Flask app: CSRF form on loopback, no SQLAlchemy."""
     catalogs = _load_catalogs()
     initial = defaults or SetupChoices(port=suggest_port())
@@ -50,7 +49,23 @@ def create_setup_app(*, on_success, defaults: SetupChoices | None = None):
     )
     app.secret_key = secrets.token_hex(32)
     app.config['SETUP_BIND_HOST'] = SETUP_BIND_HOST
+    app.config['SESSION_COOKIE_HTTPONLY'] = True
+    app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
     CSRFProtect(app)
+
+    @app.after_request
+    def _security_headers(response):
+        response.headers.setdefault('X-Frame-Options', 'DENY')
+        response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+        response.headers.setdefault('Referrer-Policy', 'no-referrer')
+        response.headers.setdefault(
+            'Content-Security-Policy',
+            "default-src 'self'; script-src 'self'; style-src 'self'; "
+            "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; "
+            "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+        )
+        response.headers.setdefault('Cache-Control', 'no-store')
+        return response
 
     def current_locale() -> str:
         selected = session.get('locale')
@@ -72,18 +87,18 @@ def create_setup_app(*, on_success, defaults: SetupChoices | None = None):
     def inject_setup():
         return {'t': translate, 'locale': current_locale()}
 
-    def form_state(choices: SetupChoices, confirm: str = '') -> dict[str, str]:
+    def form_state(choices: SetupChoices) -> dict[str, str]:
         return {
             'username': choices.admin_username,
             'email': choices.admin_email,
             'site_name': choices.site_name,
             'port': str(choices.port),
-            'password': choices.admin_password,
-            'confirm_password': confirm,
         }
 
     @app.route('/setup', methods=['GET', 'POST'])
     def setup_page():
+        if is_finished is not None and is_finished():
+            return redirect('/setup/done')
         errors: list[str] = []
         values = form_state(initial)
         if request.method == 'POST':
@@ -95,8 +110,8 @@ def create_setup_app(*, on_success, defaults: SetupChoices | None = None):
                 port=request.form.get('port', ''),
             )
             confirm = request.form.get('confirm_password', '')
-            values = form_state(collected, confirm)
-            errors = validate_choices(collected, confirm_password=confirm)
+            values = form_state(collected)
+            errors = validate_choices(collected, confirm_password=confirm, translator=translate)
             if not errors:
                 on_success(collected)
                 return redirect('/setup/done')
@@ -119,17 +134,18 @@ def run_setup_server(
 ) -> SetupChoices:
     """Serve /setup on 127.0.0.1 until the operator submits or the wait times out."""
     holder: dict[str, SetupChoices] = {}
+    holder_lock = threading.Lock()
     finished = threading.Event()
 
     def on_success(choices: SetupChoices) -> None:
-        holder['choices'] = choices
-        finished.set()
+        with holder_lock:
+            if not finished.is_set():
+                holder['choices'] = choices
+                finished.set()
 
-    app = create_setup_app(on_success=on_success)
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.bind((SETUP_BIND_HOST, 0))
-        port = probe.getsockname()[1]
-    server = make_server(SETUP_BIND_HOST, port, app, threaded=True)
+    app = create_setup_app(on_success=on_success, is_finished=finished.is_set)
+    server = make_server(SETUP_BIND_HOST, 0, app, threaded=True)
+    port = server.server_port
     thread = threading.Thread(target=server.serve_forever, name='EasyOJSetup', daemon=True)
     thread.start()
     url = f'http://{SETUP_BIND_HOST}:{port}/setup'
@@ -149,6 +165,7 @@ def run_setup_server(
         time.sleep(2)
     threading.Thread(target=server.shutdown, daemon=True).start()
     thread.join(timeout=5)
-    if not completed or 'choices' not in holder:
-        raise SetupCancelled('Setup was cancelled.')
-    return holder['choices']
+    with holder_lock:
+        if not completed or 'choices' not in holder:
+            raise SetupCancelled('Setup was cancelled.')
+        return holder['choices']

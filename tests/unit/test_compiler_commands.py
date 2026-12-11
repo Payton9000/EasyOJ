@@ -29,3 +29,26 @@ def test_unknown_language_has_no_command():
 
     with pytest.raises(ValueError, match='Unsupported language'):
         compiler.build_compile_command('main.txt', 'ruby', '.', {})
+
+
+def test_python_syntax_error_is_a_compile_error(app, tmp_path):
+    from app.judge.compiler import Compiler
+
+    source = tmp_path / 'main.py'
+    source.write_text('def bad()\n    print(1)\n', encoding='utf-8')
+
+    result = Compiler(app).compile(str(source), 'python', str(tmp_path))
+
+    assert result['success'] is False
+    assert 'SyntaxError' in result['error']
+
+
+def test_python_valid_source_passes_syntax_check(app, tmp_path):
+    from app.judge.compiler import Compiler
+
+    source = tmp_path / 'main.py'
+    source.write_text('print(1)\n', encoding='utf-8')
+
+    result = Compiler(app).compile(str(source), 'python', str(tmp_path))
+
+    assert result['success'] is True

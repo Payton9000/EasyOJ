@@ -1,3 +1,4 @@
+from app.utils.time_utils import utc_now
 import subprocess
 import sys
 from datetime import datetime
@@ -5,13 +6,14 @@ from datetime import timedelta
 from pathlib import Path
 
 from app import db
-from app.models.contest import Contest
 from app.models.contest_participant import ContestParticipant
 from app.models.contest_problem import ContestProblem
 from app.models.judge_task import JudgeTask
 from app.models.submission import Submission
 from tests.utils import create_problem
 from tests.utils import create_user
+from tests.utils import make_contest
+from tests.utils import make_submission
 
 
 def test_submission_service_import_has_no_judge_routes_cycle():
@@ -103,13 +105,12 @@ def test_contest_enqueue_exception_marks_submission_failed(client, app, monkeypa
         admin = create_user('contest_queue_admin', 'contest-queue-admin@example.com', role='admin')
         user = create_user('contest_queue_user', 'contest-queue-user@example.com')
         problem = create_problem('Contest Queue Exception Problem')
-        now = datetime.utcnow()
-        contest = Contest(
-            title='Contest Queue Exception',
+        now = utc_now()
+        contest = make_contest(
+            'Contest Queue Exception',
+            admin.id,
             start_time=now - timedelta(hours=1),
             end_time=now + timedelta(hours=1),
-            is_public=True,
-            created_by=admin.id,
         )
         db.session.add(contest)
         db.session.flush()
@@ -156,13 +157,8 @@ def test_rejudge_enqueue_failure_never_leaves_pending_orphan(client, app, monkey
         )
         user = create_user('rejudge_failure_user', 'rejudge-failure-user@example.com')
         problem = create_problem('Rejudge Failure Problem')
-        submission = Submission(
-            user_id=user.id,
-            problem_id=problem.id,
-            language='python',
-            code='print(1)',
-            status='AC',
-            submitted_at=datetime.utcnow(),
+        submission = make_submission(
+            user.id, problem.id, status='AC', submitted_at=utc_now()
         )
         db.session.add(submission)
         db.session.flush()
@@ -176,11 +172,11 @@ def test_rejudge_enqueue_failure_never_leaves_pending_orphan(client, app, monkey
 
     response = client.post(f'/judge/rejudge/{submission_id}')
 
-    assert response.status_code == 200
+    assert response.status_code == 503
     assert response.get_json()['code'] == 503
     with app.app_context():
         refreshed = db.session.get(Submission, submission_id)
-        assert refreshed.status == 'Failed'
-        assert refreshed.error_message == 'Judge queue is full or unavailable.'
+        assert refreshed.status == 'AC'
+        assert refreshed.error_message is None
         retained_task = JudgeTask.query.filter_by(submission_id=submission_id).one()
         assert retained_task.status == 'Completed'

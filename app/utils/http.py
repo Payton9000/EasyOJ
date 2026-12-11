@@ -1,23 +1,30 @@
-"""Request-target helpers shared by views."""
-
 from urllib.parse import urlparse
-
 from flask import request
 
 
-def safe_referrer(fallback):
-    """Return the Referer only when it points at a path on this host.
+def is_safe_relative_target(url):
+    if not isinstance(url, str) or not url:
+        return False
+    if '\\' in url or any((ord(ch) < 0x20 or ord(ch) == 0x7f) for ch in url):
+        return False
+    parsed = urlparse(url)
+    if parsed.scheme or parsed.netloc:
+        return False
+    return parsed.path.startswith('/') and not parsed.path.startswith('//')
 
-    Redirecting to a raw header lets an attacker choose where an authenticated
-    action lands, so anything cross-host or protocol-relative falls back.
-    """
+
+def safe_referrer(fallback):
     referrer = request.referrer or ''
+    if not referrer or '\\' in referrer or any((ord(ch) < 0x20 or ord(ch) == 0x7f) for ch in referrer):
+        return fallback
     parsed = urlparse(referrer)
+    if parsed.scheme not in ('', 'http', 'https'):
+        return fallback
     same_host = not parsed.netloc or parsed.netloc.casefold() == request.host.casefold()
-    safe_path = parsed.path.startswith('/') and not parsed.path.startswith('//')
-    if same_host and safe_path:
+    if same_host:
         target = parsed.path
         if parsed.query:
             target += '?' + parsed.query
-        return target
+        if is_safe_relative_target(target):
+            return target
     return fallback

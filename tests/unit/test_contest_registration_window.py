@@ -1,3 +1,4 @@
+from app.utils.time_utils import utc_now
 from datetime import datetime
 from datetime import timedelta
 
@@ -5,7 +6,7 @@ from app.models.contest import Contest
 
 
 def _contest(**overrides):
-    now = datetime.utcnow()
+    now = utc_now()
     values = {
         'title': 'Registration Window',
         'start_time': now - timedelta(minutes=10),
@@ -27,7 +28,7 @@ def test_running_contest_can_close_registration_at_start():
 
 
 def test_pending_contest_stays_open_even_when_late_registration_is_forbidden():
-    now = datetime.utcnow()
+    now = utc_now()
     contest = _contest(
         start_time=now + timedelta(hours=1),
         end_time=now + timedelta(hours=2),
@@ -37,7 +38,7 @@ def test_pending_contest_stays_open_even_when_late_registration_is_forbidden():
 
 
 def test_ended_contest_rejects_registration():
-    now = datetime.utcnow()
+    now = utc_now()
     contest = _contest(
         start_time=now - timedelta(hours=2),
         end_time=now - timedelta(minutes=1),

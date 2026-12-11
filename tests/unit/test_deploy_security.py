@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -70,6 +71,10 @@ def test_run_server_captures_bounded_log_tail_on_startup_failure(tmp_path, monke
     def fake_popen(command, **kwargs):
         captured['command'] = command
         captured['kwargs'] = kwargs
+        out_stream = kwargs.get('stdout')
+        if hasattr(out_stream, 'write'):
+            out_stream.write(b'first error\nlast error\n')
+            out_stream.flush()
         return FakeProcess()
 
     monkeypatch.setattr('scripts.deploy.windows.deploy_gui._port_is_open', lambda _: False)
@@ -133,6 +138,7 @@ def test_toolchain_script_requires_hash_verification_before_execution():
     assert 'return ,$ranked' not in script
 
 
+@pytest.mark.skipif(os.name != 'nt', reason='PowerShell launcher parsing')
 def test_convert_to_url_list_unwinds_powershell_unary_comma_wrap():
     """`return ,$array` made curl see one space-joined URL. Flattening must undo that."""
     script = Path('scripts/deploy/windows/setup_toolchain.ps1').read_text(encoding='utf-8')

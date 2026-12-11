@@ -1,17 +1,17 @@
+from app.utils.time_utils import utc_now
 from datetime import datetime
 from datetime import timedelta
 
 from app import db
+from app.i18n import translate as t
 from app.models.contest import Contest
 from app.models.problem import Problem
 from app.models.submission import Submission
 from tests.utils import create_problem
 from tests.utils import create_user
-
-
-def _login_admin(client, username):
-    response = client.post('/login', data={'username': username, 'password': 'password123'})
-    assert response.status_code == 302
+from tests.utils import login_admin
+from tests.utils import make_contest
+from tests.utils import make_submission
 
 
 def test_problem_with_submission_cannot_be_deleted(client, app):
@@ -21,20 +21,14 @@ def test_problem_with_submission_cannot_be_deleted(client, app):
         )
         student = create_user('delete_problem_student', 'delete-problem-student@example.com')
         problem = create_problem('Problem With History')
-        submission = Submission(
-            user_id=student.id,
-            problem_id=problem.id,
-            language='python',
-            code='print(3)',
-            status='AC',
-        )
+        submission = make_submission(student.id, problem.id, code='print(3)', status='AC')
         db.session.add(submission)
         db.session.commit()
         admin_username = admin.username
         problem_id = problem.id
         submission_id = submission.id
 
-    _login_admin(client, admin_username)
+    login_admin(client, admin_username, follow_redirects=False, expected_status=302)
     response = client.post(
         f'/admin/problem/{problem_id}/delete',
         data={'confirmation': 'Problem With History'},
@@ -42,7 +36,7 @@ def test_problem_with_submission_cannot_be_deleted(client, app):
     )
 
     assert response.status_code == 200
-    assert '已有提交记录，不能删除' in response.get_data(as_text=True)
+    assert t('admin.problem_has_submissions', locale='en') in response.get_data(as_text=True)
     with app.app_context():
         assert db.session.get(Problem, problem_id) is not None
         assert db.session.get(Submission, submission_id) is not None
@@ -55,13 +49,12 @@ def test_contest_with_submission_cannot_be_deleted(client, app):
         )
         student = create_user('delete_contest_student', 'delete-contest-student@example.com')
         problem = create_problem('Contest History Problem')
-        now = datetime.utcnow()
-        contest = Contest(
-            title='Contest With History',
+        now = utc_now()
+        contest = make_contest(
+            'Contest With History',
+            admin.id,
             start_time=now - timedelta(hours=2),
             end_time=now - timedelta(hours=1),
-            is_public=True,
-            created_by=admin.id,
         )
         db.session.add(contest)
         db.session.flush()
@@ -79,7 +72,7 @@ def test_contest_with_submission_cannot_be_deleted(client, app):
         contest_id = contest.id
         submission_id = submission.id
 
-    _login_admin(client, admin_username)
+    login_admin(client, admin_username, follow_redirects=False, expected_status=302)
     response = client.post(
         f'/admin/contest/{contest_id}/delete',
         data={'confirmation': 'Contest With History'},
@@ -87,7 +80,7 @@ def test_contest_with_submission_cannot_be_deleted(client, app):
     )
 
     assert response.status_code == 200
-    assert '已有提交记录，不能删除' in response.get_data(as_text=True)
+    assert t('admin.contest_has_submissions', locale='en') in response.get_data(as_text=True)
     with app.app_context():
         assert db.session.get(Contest, contest_id) is not None
         assert db.session.get(Submission, submission_id) is not None
@@ -100,7 +93,7 @@ def test_unused_problem_can_still_be_deleted(client, app):
         admin_username = admin.username
         problem_id = problem.id
 
-    _login_admin(client, admin_username)
+    login_admin(client, admin_username, follow_redirects=False, expected_status=302)
     response = client.post(
         f'/admin/problem/{problem_id}/delete',
         data={'confirmation': 'Unused Deletion Problem'},

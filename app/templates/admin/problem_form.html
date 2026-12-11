@@ -5,7 +5,7 @@
 {% set cur_difficulty = form.difficulty if form else (problem.difficulty if problem else 'medium') %}
 {% set cur_public = form.is_public if form else (problem.is_public if problem else True) %}
 {% block admin_content %}
-<h2>{{ t('admin.edit') if problem else t('admin.create') }} {{ t('admin.problems') }}</h2>
+<h1 class="page-title">{{ t('admin.edit') if problem else t('admin.create') }} {{ t('admin.problems') }}</h1>
 <form method="POST" class="form-card">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="form-group">
@@ -35,15 +35,15 @@
     </div>
     <div class="form-group">
         <label for="pf-time">{{ t('admin.form_time_limit') }}</label>
-        <input type="number" id="pf-time" name="time_limit" min="100" max="30000" step="10" required
+        <input type="number" id="pf-time" name="time_limit" min="100" max="{{ config['MAX_TIME_LIMIT_MS'] }}" step="10" required
                value="{{ field('time_limit', problem.time_limit if problem else 1000) }}" aria-describedby="pf-time-help">
-        <p class="form-help" id="pf-time-help">{{ t('admin.time_limit_range', low=100, high=30000) }}</p>
+        <p class="form-help" id="pf-time-help">{{ t('admin.time_limit_range', low=100, high=config['MAX_TIME_LIMIT_MS']) }}</p>
     </div>
     <div class="form-group">
         <label for="pf-memory">{{ t('admin.form_memory_limit') }}</label>
-        <input type="number" id="pf-memory" name="memory_limit" min="16" max="1024" step="1" required
+        <input type="number" id="pf-memory" name="memory_limit" min="16" max="{{ config['MAX_MEMORY_LIMIT_MB'] }}" step="1" required
                value="{{ field('memory_limit', problem.memory_limit if problem else 256) }}" aria-describedby="pf-memory-help">
-        <p class="form-help" id="pf-memory-help">{{ t('admin.memory_limit_range', low=16, high=1024) }}</p>
+        <p class="form-help" id="pf-memory-help">{{ t('admin.memory_limit_range', low=16, high=config['MAX_MEMORY_LIMIT_MB']) }}</p>
     </div>
     <div class="form-group">
         <label for="pf-difficulty">{{ t('problems.difficulty') }}</label>
@@ -58,8 +58,8 @@
         <input type="text" id="pf-source" name="source" value="{{ field('source', problem.source if problem else '') }}">
     </div>
     <div class="form-group">
-        <label class="checkbox-label" for="pf-public"><input type="checkbox" id="pf-public" name="is_public" {% if cur_public %}checked{% endif %}> {{ t('admin.form_public') }}</label>
-        {% if problem and problem.test_case_count == 0 %}<p class="form-help danger-text">{{ t('admin.no_testcase_warning') }}</p>{% endif %}
+        <label class="checkbox-label" for="pf-public"><input type="checkbox" id="pf-public" name="is_public" {% if cur_public %}checked{% endif %}{% if problem and problem.test_case_count == 0 %} aria-describedby="pf-public-help"{% endif %}> {{ t('admin.form_public') }}</label>
+        {% if problem and problem.test_case_count == 0 %}<p class="form-help danger-text" id="pf-public-help">{{ t('admin.no_testcase_warning') }}</p>{% endif %}
     </div>
     <div class="form-actions">
         <button type="submit" class="btn btn-primary">{{ t('admin.save') }}</button>
@@ -67,7 +67,7 @@
     </div>
 </form>
 {% if problem %}
-<h3>{{ t('admin.upload_testcase') }}</h3>
+<h2>{{ t('admin.upload_testcase') }}</h2>
 <form method="POST" action="{{ url_for('admin.upload_testcase', problem_id=problem.id) }}" enctype="multipart/form-data" class="form-card">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="form-group">

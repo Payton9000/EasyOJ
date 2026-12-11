@@ -6,7 +6,7 @@
     <p class="error-message">{{ error_message }}</p>
     {% if error_code in (400, 405) %}<p class="form-help">{{ t('error.draft_kept') }}</p>{% endif %}
     <div class="button-row error-actions">
-        <button type="button" class="btn btn-secondary" onclick="history.back()">{{ t('error.go_back') }}</button>
+        <button type="button" class="btn btn-secondary" data-action="history-back">{{ t('error.go_back') }}</button>
         <a href="{{ url_for('web.problem_list') }}" class="btn btn-primary">{{ t('error.back_home') }}</a>
     </div>
 </div>

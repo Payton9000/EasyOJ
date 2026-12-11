@@ -1,11 +1,12 @@
+from app.utils.time_utils import utc_now
 from datetime import datetime
 from datetime import timedelta
 
 from app import db
 from app.models.judge_task import JudgeTask
-from app.models.submission import Submission
 from tests.utils import create_problem
 from tests.utils import create_user
+from tests.utils import make_submission
 from tests.utils import write_testcases
 
 
@@ -18,17 +19,11 @@ def test_cleanup_does_not_requeue_running_task_within_dynamic_timeout(app):
         problem_id = problem.id
         write_testcases(app.config['BASE_DIR'], problem_id, [('1', '2')] * 10)
 
-        submission = Submission(
-            user_id=user.id,
-            problem_id=problem_id,
-            language='python',
-            code='print(2)',
-            status='Judging',
-        )
+        submission = make_submission(user.id, problem_id, code='print(2)', status='Judging')
         db.session.add(submission)
         db.session.flush()
 
-        heartbeat = datetime.utcnow() - timedelta(seconds=200)
+        heartbeat = utc_now() - timedelta(seconds=200)
 
         task = JudgeTask(
             submission_id=submission.id,
@@ -59,17 +54,11 @@ def test_cleanup_requeues_dispatched_task_past_fixed_timeout(app):
         problem_id = problem.id
         write_testcases(app.config['BASE_DIR'], problem_id, [('1', '2')])
 
-        submission = Submission(
-            user_id=user.id,
-            problem_id=problem_id,
-            language='python',
-            code='print(2)',
-            status='Queued',
-        )
+        submission = make_submission(user.id, problem_id, code='print(2)', status='Queued')
         db.session.add(submission)
         db.session.flush()
 
-        old_time = datetime.utcnow() - timedelta(seconds=300)
+        old_time = utc_now() - timedelta(seconds=300)
 
         task = JudgeTask(
             submission_id=submission.id,
@@ -108,21 +97,15 @@ def test_dynamic_task_timeout_cached_between_calls(app, monkeypatch):
         problem_id = problem.id
         write_testcases(app.config['BASE_DIR'], problem_id, [('1', '2')] * 3)
 
-        submission = Submission(
-            user_id=user.id,
-            problem_id=problem_id,
-            language='python',
-            code='print(2)',
-            status='Running',
-        )
+        submission = make_submission(user.id, problem_id, code='print(2)', status='Running')
         db.session.add(submission)
         db.session.flush()
 
         task = JudgeTask(
             submission_id=submission.id,
             status='Running',
-            started_at=datetime.utcnow(),
-            last_heartbeat_at=datetime.utcnow(),
+            started_at=utc_now(),
+            last_heartbeat_at=utc_now(),
             worker_id='test-worker',
         )
         db.session.add(task)

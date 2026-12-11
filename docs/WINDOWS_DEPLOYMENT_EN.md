@@ -56,7 +56,7 @@ checked-in static assets.
 Or double-click **启动 EasyOJ.bat**. Stop with **停止 EasyOJ.bat**.
 
 Production mode uses Waitress, binds to `0.0.0.0:5000` for the LAN, and starts
-one judge worker per logical CPU unless `MAX_JUDGE_WORKERS` is set. Set
+four warm judge workers that scale up to one per logical CPU as the queue grows; tune with `JUDGE_WARM_WORKERS` and `MAX_JUDGE_WORKERS`. Set
 `EASYOJ_HOST=127.0.0.1` when testing locally. The service does not bind ports
 80 or 443 (those need administrator rights and TLS). The launcher prints
 `0.0.0.0:5000` plus RFC1918 classroom URLs; it ignores loopback, link-local,

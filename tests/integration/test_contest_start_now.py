@@ -1,12 +1,10 @@
+from app.utils.time_utils import utc_now
 from datetime import datetime
 from datetime import timedelta
 
 from app.models.contest import Contest
 from tests.utils import create_user
-
-
-def _login(client, username):
-    return client.post('/login', data={'username': username, 'password': 'password123'})
+from tests.utils import login
 
 
 def test_start_now_creates_a_running_contest(client, app):
@@ -14,7 +12,7 @@ def test_start_now_creates_a_running_contest(client, app):
         admin = create_user('start_now_admin', 'start-now-admin@example.com', role='admin')
         username = admin.username
 
-    _login(client, username)
+    login(client, username, follow_redirects=False)
     later = (datetime.now() + timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M')
     response = client.post(
         '/admin/contest/create',
@@ -33,7 +31,7 @@ def test_start_now_creates_a_running_contest(client, app):
     with app.app_context():
         contest = Contest.query.filter_by(title='Start Now Contest').one()
         assert contest.status == 'Running'
-        assert contest.start_time <= datetime.utcnow() + timedelta(seconds=5)
+        assert contest.start_time <= utc_now() + timedelta(seconds=5)
 
 
 def test_start_now_validation_error_keeps_immediate_start_intent(client, app):
@@ -41,7 +39,7 @@ def test_start_now_validation_error_keeps_immediate_start_intent(client, app):
         admin = create_user('start_now_retry_admin', 'start-now-retry@example.com', role='admin')
         username = admin.username
 
-    _login(client, username)
+    login(client, username, follow_redirects=False)
     later = (datetime.now() + timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M')
     body = client.post(
         '/admin/contest/create',
@@ -65,7 +63,7 @@ def test_editing_started_contest_does_not_warn_when_start_minute_is_unchanged(cl
         admin = create_user('start_now_edit_admin', 'start-now-edit@example.com', role='admin')
         username = admin.username
 
-    _login(client, username)
+    login(client, username, follow_redirects=False)
     later = (datetime.now() + timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M')
     client.post(
         '/admin/contest/create',
@@ -105,7 +103,7 @@ def test_contest_create_form_exposes_start_now_and_late_signup_controls(client, 
         admin = create_user('contest_form_admin', 'contest-form-admin@example.com', role='admin')
         username = admin.username
 
-    _login(client, username)
+    login(client, username, follow_redirects=False)
     body = client.get('/admin/contest/create').get_data(as_text=True)
 
     assert 'id="contest-start-now"' in body
@@ -119,7 +117,7 @@ def test_admin_root_redirects_to_dashboard(client, app):
         admin = create_user('dash_redirect_admin', 'dash-redirect@example.com', role='admin')
         username = admin.username
 
-    _login(client, username)
+    login(client, username, follow_redirects=False)
     response = client.get('/admin/', follow_redirects=False)
 
     assert response.status_code in {301, 302}

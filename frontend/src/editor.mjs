@@ -11,7 +11,7 @@ import {
     defaultKeymap,
     history,
     historyKeymap,
-    indentLess,
+    indentLess as cmIndentLess,
     indentMore,
 } from '@codemirror/commands';
 import {
@@ -24,7 +24,7 @@ import {
     syntaxHighlighting,
 } from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Annotation, Compartment, EditorState } from '@codemirror/state';
 import {
     crosshairCursor,
     drawSelection,
@@ -50,6 +50,8 @@ const languageLoaders = Object.freeze({
 });
 
 const loadedLanguages = new Map();
+
+const externalUpdate = Annotation.define();
 
 function normalizeLanguage(language) {
     return Object.hasOwn(languageLoaders, language) ? language : 'cpp';
@@ -107,10 +109,6 @@ function shortcut(run) {
     };
 }
 
-function acceptCompletionOrIndent(view) {
-    return acceptCompletion(view) || indentMore(view);
-}
-
 export function mount(textarea, options = {}) {
     if (!textarea || !textarea.parentElement || textarea.dataset.enhancedEditor === 'true') {
         return null;
@@ -139,9 +137,28 @@ export function mount(textarea, options = {}) {
         contentAttributes['aria-required'] = 'true';
     }
 
+    const cspNonce = options.cspNonce || document.querySelector('meta[name="csp-nonce"]')?.getAttribute('content') || '';
+
+    let escapeTabMode = false;
+    const acceptCompletionOrIndent = (view) => {
+        if (escapeTabMode) {
+            escapeTabMode = false;
+            return false;
+        }
+        return acceptCompletion(view) || indentMore(view);
+    };
+    const indentLess = (view) => {
+        if (escapeTabMode) {
+            escapeTabMode = false;
+            return false;
+        }
+        return cmIndentLess(view);
+    };
+
     const state = EditorState.create({
         doc: textarea.value,
         extensions: [
+            ...(cspNonce && EditorView.cspNonce ? [EditorView.cspNonce.of(cspNonce)] : []),
             lineNumbers(),
             highlightActiveLineGutter(),
             highlightSpecialChars(),
@@ -162,6 +179,19 @@ export function mount(textarea, options = {}) {
             highlightSelectionMatches(),
             EditorView.contentAttributes.of(contentAttributes),
             languageCompartment.of([]),
+            EditorView.domEventHandlers({
+                keydown(event) {
+                    if (event.key !== 'Escape' && event.key !== 'Tab' && event.key !== 'Shift') {
+                        escapeTabMode = false;
+                    }
+                },
+                mousedown() {
+                    escapeTabMode = false;
+                },
+                blur() {
+                    escapeTabMode = false;
+                },
+            }),
             keymap.of([
                 { key: 'Mod-Enter', run: shortcut(options.onRun) },
                 { key: 'Mod-Shift-Enter', run: shortcut(options.onSubmit) },
@@ -171,6 +201,7 @@ export function mount(textarea, options = {}) {
                 ...closeBracketsKeymap,
                 ...completionKeymap,
                 ...searchKeymap,
+                { key: 'Escape', run: () => { escapeTabMode = true; return false; } },
                 ...historyKeymap,
                 ...foldKeymap,
                 ...defaultKeymap,
@@ -180,8 +211,11 @@ export function mount(textarea, options = {}) {
                     return;
                 }
                 textarea.value = update.state.doc.toString();
-                textarea.dispatchEvent(new Event('input', { bubbles: true }));
-                listeners.forEach((listener) => listener(textarea.value));
+                const isExternal = update.transactions.some((tr) => tr.annotation(externalUpdate));
+                if (!isExternal) {
+                    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+                    listeners.forEach((listener) => listener(textarea.value));
+                }
             }),
         ],
     });
@@ -226,7 +260,10 @@ export function mount(textarea, options = {}) {
             if (next === view.state.doc.toString()) {
                 return;
             }
-            view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next } });
+            view.dispatch({
+                changes: { from: 0, to: view.state.doc.length, insert: next },
+                annotations: externalUpdate.of(true),
+            });
         },
         focus() {
             view.focus();

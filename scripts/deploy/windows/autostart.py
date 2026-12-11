@@ -144,7 +144,7 @@ def install_task(root: Path) -> AutostartStatus:
     interpreter, script = launcher_command(root)
     command = f'"{interpreter}" "{script}"'
     result = _run_schtasks(
-        ['/create', '/tn', TASK_NAME, '/tr', command, '/sc', 'onstart', '/rl', 'highest', '/f']
+        ['/create', '/tn', TASK_NAME, '/tr', command, '/sc', 'onstart', '/rl', 'limited', '/f']
     )
     if result.returncode != 0:
         message = (result.stderr or result.stdout or '').strip()

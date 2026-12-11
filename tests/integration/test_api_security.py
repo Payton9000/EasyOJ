@@ -1,11 +1,8 @@
 from app import db
-from app.models.submission import Submission
 from tests.utils import create_problem
 from tests.utils import create_user
-
-
-def _login(client, username):
-    return client.post('/login', data={'username': username, 'password': 'password123'})
+from tests.utils import login
+from tests.utils import make_submission
 
 
 def test_private_problem_detail_is_hidden_from_anonymous_api(client, app):
@@ -53,7 +50,7 @@ def test_private_problem_cannot_be_submitted_by_regular_user(client, app):
         db.session.commit()
         problem_id = problem.id
 
-    _login(client, username)
+    login(client, username, follow_redirects=False)
     response = client.post(
         f'/api/submit/{problem_id}',
         json={'language': 'python', 'code': 'print(1)'},
@@ -68,18 +65,12 @@ def test_submission_detail_remains_private_to_owner(client, app):
         other = create_user('submission_other', 'submission-other@example.com')
         other_username = other.username
         problem = create_problem('Private Submission Detail')
-        submission = Submission(
-            user_id=owner.id,
-            problem_id=problem.id,
-            language='python',
-            code='print(1)',
-            status='AC',
-        )
+        submission = make_submission(owner.id, problem.id, status='AC')
         db.session.add(submission)
         db.session.commit()
         submission_id = submission.id
 
-    _login(client, other_username)
+    login(client, other_username, follow_redirects=False)
     response = client.get(f'/api/submission/{submission_id}')
 
     assert response.status_code == 403
@@ -119,7 +110,7 @@ def test_submission_flood_is_rate_limited_per_user(client, app):
             SUBMISSION_RATE_MAX_ENTRIES=10,
         )
         app.extensions.pop('submission_rate_limiter', None)
-        _login(client, username)
+        login(client, username, follow_redirects=False)
 
         first = client.post(
             f'/api/submit/{problem_id}',
@@ -145,7 +136,7 @@ def test_api_submit_rejects_non_object_json(client, app):
         username = user.username
         problem_id = problem.id
 
-    _login(client, username)
+    login(client, username, follow_redirects=False)
 
     response = client.post(f'/api/submit/{problem_id}', json=['python', 'print(1)'])
 
@@ -160,7 +151,7 @@ def test_api_submit_rejects_non_string_fields(client, app):
         username = user.username
         problem_id = problem.id
 
-    _login(client, username)
+    login(client, username, follow_redirects=False)
 
     bad_language = client.post(
         f'/api/submit/{problem_id}',
@@ -190,7 +181,7 @@ def test_api_submit_rejects_unsupported_language(client, app):
         username = user.username
         problem_id = problem.id
 
-    _login(client, username)
+    login(client, username, follow_redirects=False)
     response = client.post(
         f'/api/submit/{problem_id}',
         json={'language': 'ruby', 'code': 'puts 1'},

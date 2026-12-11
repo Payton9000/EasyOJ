@@ -1,3 +1,1 @@
-from app.services.account_service import AccountService
-
-__all__ = ['AccountService']
+"""Service modules are imported by name; this package exports no names."""

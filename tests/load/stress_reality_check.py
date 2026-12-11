@@ -1,3 +1,4 @@
+from app.utils.time_utils import utc_now
 """High-intensity end-to-end judge stress run against a throwaway database.
 
 Operator-run only. This is deliberately NOT collected by pytest: it spawns real
@@ -191,7 +192,7 @@ def seed(app, users: int, problems: int) -> dict:
                 (tc_dir / f'{n}.in').write_text(f'{a} {b}\n', encoding='utf-8')
                 (tc_dir / f'{n}.out').write_text(f'{a + b}\n', encoding='utf-8')
 
-        now = datetime.utcnow()
+        now = utc_now()
         contest = Contest(
             title='Stress Contest',
             description='Concurrency check',
@@ -546,7 +547,7 @@ def phase_admin_and_pages(app, info) -> None:
     with app.app_context():
         admin = User.query.filter_by(username='stress_admin').first()
         student = User.query.filter_by(username=info['users'][0]).first()
-        now = datetime.utcnow()
+        now = utc_now()
         spare_contest = Contest(
             title='Alias Edge Contest',
             description='alias=None regression',

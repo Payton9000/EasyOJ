@@ -21,7 +21,7 @@
 }
 
 .workspace-codemirror-host .cm-editor.cm-focused {
-    outline: 2px solid rgba(37, 99, 166, .25);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
 }
 
@@ -45,7 +45,7 @@
 .workspace-codemirror-host .cm-gutters {
     border-right: 1px solid var(--border);
     background: #f1f3f6;
-    color: #98a2b3;
+    color: #475467;
 }
 
 .workspace-codemirror-host .cm-activeLine,

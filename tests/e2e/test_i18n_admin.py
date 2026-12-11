@@ -1,29 +1,10 @@
-from app.models.user import User
-from tests.utils import create_user
-
-
-def _set_locale(client, locale):
-    with client.session_transaction() as session:
-        session['locale'] = locale
-
-
-def _login_admin(client, app):
-    with app.app_context():
-        user = User.query.filter_by(username='i18n_admin').first()
-        if user is None:
-            user = create_user('i18n_admin', 'i18n-admin@example.com', role='admin')
-        username = user.username
-    response = client.post(
-        '/login',
-        data={'username': username, 'password': 'password123'},
-        follow_redirects=True,
-    )
-    assert response.status_code == 200
+from tests.utils import login_admin
+from tests.utils import set_locale
 
 
 def test_admin_pages_have_english_fixed_text(client, app):
-    _login_admin(client, app)
-    _set_locale(client, 'en')
+    login_admin(client, 'i18n_admin', email='i18n-admin@example.com', create=True)
+    set_locale(client, 'en')
 
     for path in (
         '/admin/dashboard',
@@ -42,8 +23,8 @@ def test_admin_pages_have_english_fixed_text(client, app):
 
 
 def test_admin_pages_have_chinese_fixed_text_and_keep_route_access(client, app):
-    _login_admin(client, app)
-    _set_locale(client, 'zh-CN')
+    login_admin(client, 'i18n_admin', email='i18n-admin@example.com', create=True)
+    set_locale(client, 'zh-CN')
 
     dashboard = client.get('/admin/dashboard').get_data(as_text=True)
     users = client.get('/admin/users').get_data(as_text=True)
@@ -63,12 +44,12 @@ def test_admin_pages_have_chinese_fixed_text_and_keep_route_access(client, app):
 
 
 def test_admin_validation_flash_is_translated(client, app):
-    _login_admin(client, app)
-    _set_locale(client, 'en')
+    login_admin(client, 'i18n_admin', email='i18n-admin@example.com', create=True)
+    set_locale(client, 'en')
     english = client.post('/admin/problem/create', data={}, follow_redirects=True).get_data(
         as_text=True
     )
-    _set_locale(client, 'zh-CN')
+    set_locale(client, 'zh-CN')
     chinese = client.post('/admin/problem/create', data={}, follow_redirects=True).get_data(
         as_text=True
     )

@@ -32,14 +32,14 @@
     <div class="table-wrap">
         <table>
             <thead>
-                <tr><th>{{ t('problems.number') }}</th><th>{{ t('problems.title_label') }}</th><th>{{ t('problems.difficulty') }}</th><th>{{ t('problems.time_limit') }}</th><th>{{ t('problems.memory_limit') }}</th></tr>
+                <tr><th scope="col">{{ t('problems.number') }}</th><th scope="col">{{ t('problems.title_label') }}</th><th scope="col">{{ t('problems.difficulty') }}</th><th scope="col">{{ t('problems.time_limit') }}</th><th scope="col">{{ t('problems.memory_limit') }}</th></tr>
             </thead>
             <tbody>
             {% for problem in problems %}
                 <tr>
                     <td>{{ problem.id }}</td>
                     <td><a href="{{ url_for('web.problem_detail', problem_id=problem.id) }}">{{ problem.title }}</a></td>
-                    <td><span class="diff-{{ problem.difficulty }}">{{ problem.difficulty | capitalize }}</span></td>
+                    <td><span class="diff-{{ problem.difficulty }}">{{ t('problems.' ~ problem.difficulty) }}</span></td>
                     <td>{{ problem.time_limit }} ms</td>
                     <td>{{ problem.memory_limit }} MB</td>
                 </tr>
@@ -50,19 +50,21 @@
         </table>
     </div>
 
-    <nav class="pagination" aria-label="{{ t('problems.title') }}">
+    {% if pagination.pages > 1 %}
+    <nav class="pagination" aria-label="{{ t('pagination.label') }}">
         {% if pagination.has_prev %}
-            <a href="?page={{ pagination.prev_num }}&q={{ q }}&difficulty={{ difficulty }}">&laquo; {{ t('pagination.prev') }}</a>
+            <a href="{{ url_for('web.problem_list', page=pagination.prev_num, q=q or None, difficulty=difficulty or None) }}">&laquo; {{ t('pagination.prev') }}</a>
         {% endif %}
         {% for p in pagination.iter_pages() %}
             {% if p %}
-                {% if p == pagination.page %}<span class="current">{{ p }}</span>
-                {% else %}<a href="?page={{ p }}&q={{ q }}&difficulty={{ difficulty }}">{{ p }}</a>{% endif %}
+                {% if p == pagination.page %}<span class="current" aria-current="page">{{ p }}</span>
+                {% else %}<a href="{{ url_for('web.problem_list', page=p, q=q or None, difficulty=difficulty or None) }}">{{ p }}</a>{% endif %}
             {% else %}<span aria-hidden="true">...</span>{% endif %}
         {% endfor %}
         {% if pagination.has_next %}
-            <a href="?page={{ pagination.next_num }}&q={{ q }}&difficulty={{ difficulty }}">{{ t('pagination.next') }} &raquo;</a>
+            <a href="{{ url_for('web.problem_list', page=pagination.next_num, q=q or None, difficulty=difficulty or None) }}">{{ t('pagination.next') }} &raquo;</a>
         {% endif %}
     </nav>
+    {% endif %}
 </section>
 {% endblock %}

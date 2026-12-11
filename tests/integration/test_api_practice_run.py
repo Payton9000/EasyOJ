@@ -2,15 +2,8 @@ import json
 
 from tests.utils import create_problem
 from tests.utils import create_user
+from tests.utils import login
 from tests.utils import write_testcases
-
-
-def _login(client, username):
-    return client.post(
-        '/login',
-        data={'username': username, 'password': 'password123'},
-        follow_redirects=True,
-    )
 
 
 def test_practice_run_executes_code_without_creating_submission(client, app):
@@ -21,7 +14,7 @@ def test_practice_run_executes_code_without_creating_submission(client, app):
         write_testcases(app.config['BASE_DIR'], problem.id, [('1', '1')])
         problem_id = problem.id
 
-    _login(client, username)
+    login(client, username)
     response = client.post(
         f'/api/run/{problem_id}',
         data=json.dumps({'language': 'python', 'code': 'print(input())', 'input': '42\n'}),

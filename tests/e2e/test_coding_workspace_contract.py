@@ -1,21 +1,15 @@
+from app.utils.time_utils import utc_now
 from datetime import datetime
 from datetime import timedelta
 from pathlib import Path
 
 from app import db
-from app.models.contest import Contest
 from app.models.contest_participant import ContestParticipant
 from app.models.contest_problem import ContestProblem
 from tests.utils import create_problem
 from tests.utils import create_user
-
-
-def _login(client, username, password='password123'):
-    return client.post(
-        '/login',
-        data={'username': username, 'password': password},
-        follow_redirects=True,
-    )
+from tests.utils import login
+from tests.utils import make_contest
 
 
 def _workspace_body(response):
@@ -49,7 +43,7 @@ def test_authenticated_submit_workspace_preserves_post_action_and_csrf(client, a
         problem_id = problem.id
         username = user.username
 
-    _login(client, username)
+    login(client, username)
     body = _workspace_body(client.get(f'/problem/{problem_id}/submit'))
 
     assert f'action="/problem/{problem_id}/submit"' in body
@@ -64,14 +58,13 @@ def test_authenticated_submit_workspace_preserves_post_action_and_csrf(client, a
 def test_contest_workspace_uses_contest_submission_action(client, app):
     with app.app_context():
         user = create_user('workspace_contest_user', 'workspace-contest@example.com')
-        now = datetime.utcnow()
-        contest = Contest(
-            title='Workspace Contract Contest',
+        now = utc_now()
+        contest = make_contest(
+            'Workspace Contract Contest',
+            user.id,
             description='Contract',
             start_time=now - timedelta(minutes=5),
             end_time=now + timedelta(minutes=55),
-            is_public=True,
-            created_by=user.id,
         )
         db.session.add(contest)
         db.session.flush()
@@ -89,7 +82,7 @@ def test_contest_workspace_uses_contest_submission_action(client, app):
         contest_id = contest.id
         username = user.username
 
-    _login(client, username)
+    login(client, username)
     body = _workspace_body(client.get(f'/contest/{contest_id}/problem/A'))
 
     assert f'action="/contest/{contest_id}/submit/A"' in body

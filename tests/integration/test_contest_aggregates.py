@@ -1,3 +1,4 @@
+from app.utils.time_utils import utc_now
 from contextlib import contextmanager
 from datetime import datetime
 from datetime import timedelta
@@ -5,18 +6,13 @@ from datetime import timedelta
 from flask import template_rendered
 
 from app import db
-from app.models.contest import Contest
 from app.models.contest_participant import ContestParticipant
 from app.models.contest_problem import ContestProblem
 from app.models.submission import Submission
 from tests.utils import create_problem
 from tests.utils import create_user
-
-
-def _login(client, username, password):
-    return client.post(
-        '/login', data={'username': username, 'password': password}, follow_redirects=True
-    )
+from tests.utils import login
+from tests.utils import make_contest
 
 
 @contextmanager
@@ -42,14 +38,13 @@ def test_ranklist_is_computed_from_aggregates(client, app):
         problem1 = create_problem('Rank Problem A')
         problem2 = create_problem('Rank Problem B')
 
-        start_time = datetime.utcnow() - timedelta(hours=1)
-        contest = Contest(
-            title='Aggregate Rank Contest',
+        start_time = utc_now() - timedelta(hours=1)
+        contest = make_contest(
+            'Aggregate Rank Contest',
+            user1.id,
             description='ranklist test',
             start_time=start_time,
             end_time=start_time + timedelta(hours=3),
-            is_public=True,
-            created_by=user1.id,
         )
         db.session.add(contest)
         db.session.commit()
@@ -149,14 +144,13 @@ def test_contest_detail_problem_stats_are_grouped_once(client, app):
         problem1 = create_problem('Detail Problem A')
         problem2 = create_problem('Detail Problem B')
 
-        now = datetime.utcnow()
-        contest = Contest(
-            title='Aggregate Detail Contest',
+        now = utc_now()
+        contest = make_contest(
+            'Aggregate Detail Contest',
+            user1.id,
             description='detail stats test',
             start_time=now - timedelta(hours=1),
             end_time=now + timedelta(hours=1),
-            is_public=True,
-            created_by=user1.id,
         )
         db.session.add(contest)
         db.session.commit()
@@ -229,7 +223,7 @@ def test_contest_detail_problem_stats_are_grouped_once(client, app):
         db.session.commit()
         contest_id = contest.id
 
-    _login(client, 'detail_u1', 'password123')
+    login(client, 'detail_u1', 'password123')
 
     with captured_templates(app) as templates:
         response = client.get(f'/contest/{contest_id}')
@@ -255,14 +249,13 @@ def test_get_problem_status_uses_aggregated_results(client, app):
         problem1 = create_problem('Status Problem A')
         problem2 = create_problem('Status Problem B')
 
-        start_time = datetime.utcnow() - timedelta(minutes=30)
-        contest = Contest(
-            title='Problem Status Aggregate Contest',
+        start_time = utc_now() - timedelta(minutes=30)
+        contest = make_contest(
+            'Problem Status Aggregate Contest',
+            user.id,
             description='problem status aggregate test',
             start_time=start_time,
             end_time=start_time + timedelta(hours=2),
-            is_public=True,
-            created_by=user.id,
         )
         db.session.add(contest)
         db.session.commit()

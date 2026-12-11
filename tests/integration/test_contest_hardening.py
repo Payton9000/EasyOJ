@@ -1,3 +1,4 @@
+from app.utils.time_utils import utc_now
 from datetime import datetime
 from datetime import timedelta
 
@@ -10,16 +11,11 @@ from app.models.contest_problem import ContestProblem
 from app.models.submission import Submission
 from tests.utils import create_problem
 from tests.utils import create_user
-
-
-def _login(client, username, password='password123'):
-    return client.post(
-        '/login', data={'username': username, 'password': password}, follow_redirects=True
-    )
+from tests.utils import login
 
 
 def _contest(app, *, user, problem, password=None, ended=False, pending=False):
-    now = datetime.utcnow()
+    now = utc_now()
     start = now + timedelta(hours=1) if pending else now - timedelta(hours=2)
     end = now - timedelta(hours=1) if ended else now + timedelta(hours=1)
     contest = Contest(
@@ -56,7 +52,7 @@ def test_contest_password_is_hashed_and_admin_form_never_echoes_it(client, app):
         contest.password = '   '
         assert contest.password is None
 
-    _login(client, 'contest_hash_admin')
+    login(client, 'contest_hash_admin')
     response = client.get(f'/admin/contest/{contest_id}/edit')
 
     assert response.status_code == 200
@@ -83,7 +79,7 @@ def test_legacy_plaintext_contest_password_upgrades_after_successful_registratio
         )
         db.session.commit()
 
-    _login(client, 'legacy_contest_student')
+    login(client, 'legacy_contest_student')
     response = client.post(
         f'/contest/{contest_id}/register',
         data={'password': 'legacy-secret'},
@@ -116,7 +112,7 @@ def test_contest_submission_idempotency_key_deduplicates_retries(client, app, mo
         user_id = user.id
         problem_id = problem.id
 
-    _login(client, 'contest_retry_user')
+    login(client, 'contest_retry_user')
     monkeypatch.setattr(app.judge_engine, 'submit_judge_task', lambda submission_id: True)
     payload = {
         'language': 'python',
@@ -155,7 +151,7 @@ def test_reused_token_with_edited_code_is_still_submitted(client, app, monkeypat
         user_id = user.id
         problem_id = problem.id
 
-    _login(client, 'contest_edit_user')
+    login(client, 'contest_edit_user')
     monkeypatch.setattr(app.judge_engine, 'submit_judge_task', lambda submission_id: True)
     token = 'shared-token-002'
 
@@ -191,7 +187,7 @@ def test_ended_contest_problem_is_read_only_and_practice_is_explicit(client, app
         problem_id = problem.id
         student_id = student.id
 
-    _login(client, 'ended_contest_student')
+    login(client, 'ended_contest_student')
     response = client.get(f'/contest/{contest_id}/problem/{alias}')
 
     assert response.status_code == 200
@@ -220,8 +216,11 @@ def test_non_participant_cannot_read_or_submit_contest_problem(client, app):
         contest_id = contest.id
         alias = contest_problem.alias
 
-    _login(client, 'boundary_contest_outsider')
-    assert client.get(f'/contest/{contest_id}/problem/{alias}').status_code == 403
+    login(client, 'boundary_contest_outsider')
+    get_resp = client.get(f'/contest/{contest_id}/problem/{alias}')
+    assert get_resp.status_code == 302
+    assert f'/contest/{contest_id}' in get_resp.headers.get('Location', '')
+    assert 'Contest Boundary Problem' not in get_resp.get_data(as_text=True)
     assert (
         client.post(
             f'/contest/{contest_id}/submit/{alias}',

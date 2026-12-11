@@ -1,3 +1,4 @@
+from app.utils.time_utils import utc_now
 import argparse
 import json
 import os
@@ -418,7 +419,7 @@ def run_soak(
                     queue_size = app.judge_engine.task_queue.qsize()
                     avg_latency = (poll_time_total / poll_count) if poll_count else 0.0
                     print(
-                        f'[{datetime.utcnow().isoformat()}] submissions={submissions} '
+                        f'[{utc_now().isoformat()}] submissions={submissions} '
                         f'failures={failures} mem_mb={mem_mb:.2f} handles={handles} '
                         f'cpu_pct={cpu_pct:.1f} threads={thread_count} queue={queue_size} '
                         f'avg_poll_s={avg_latency:.2f}',

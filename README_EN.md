@@ -38,8 +38,9 @@ Fill in the fields **in this order**:
 | 5 | Administrator password | At least 8 characters. Choose it yourself so it is never printed or lost. |
 | 6 | Type the password again | The two values must match. |
 
-Student usernames must be **3–32** characters: lowercase letters, numbers, `.`,
-`-`, or `_`.
+Student usernames are trimmed and NFKC/case-folded automatically on both sign-up
+and sign-in; the normalized username must be **3–32** characters using lowercase
+letters, numbers, `.`, `-`, or `_`.
 
 **Finish setup** creates the database and imports the built-in problem bank.
 That import rewrites tracked files under `data/problems/`; leave those changes
@@ -103,6 +104,26 @@ Open `http://<host-ip>:5000` from the classroom network. Restrict the Windows
 Firewall rule to the school subnet; do not expose this profile to the public
 Internet.
 
+## Linux deployment
+
+EasyOJ also runs on Linux (verified on Ubuntu 24.04, Debian 12, Fedora 42 and
+Arch). Judging uses a bubblewrap user namespace for filesystem and network
+isolation, with `prlimit` for CPU and address-space limits, and an optional
+static batch shim (`easyoj_shim.c`) delivering a **32.7×** speedup on 20-case
+C++ judging; Python 3.10–3.13 are covered by the test matrix:
+
+```bash
+sudo apt install -y python3 python3-venv build-essential default-jdk bubblewrap util-linux
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+gcc -static -O2 -Wall -Wextra -s -o app/judge/easyoj_shim app/judge/easyoj_shim.c  # optional batch shim
+.venv/bin/python init_db.py
+.venv/bin/python scripts/verify_linux.py
+.venv/bin/python run.py production
+```
+
+See [docs/LINUX_DEPLOYMENT.md](docs/LINUX_DEPLOYMENT.md) for systemd and sandbox
+details, and [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for benchmarks.
+
 ## Running unattended
 
 The deployment window has three controls for day-to-day operation:
@@ -142,13 +163,18 @@ See [docs/WINDOWS_DEPLOYMENT_EN.md](docs/WINDOWS_DEPLOYMENT_EN.md) (English) or
 [docs/WINDOWS_DEPLOYMENT.md](docs/WINDOWS_DEPLOYMENT.md) (中文) for backup,
 firewall, sandbox, and recovery details.
 
-## Safety model
+## Safety model and formal verification
 
-Production judging fails closed unless Windows AppContainer and Job Objects
-are available. Each process has CPU time, memory, process-count, output,
-workspace-size, workspace-file, and timeout limits. Submissions use absolute
-project-local command paths and `shell=False`; network access is not granted
-to AppContainer processes. Judge workers default to one per logical CPU.
+Production judging fails closed unless Windows AppContainer + Job Objects or
+Linux bubblewrap isolation is available. Each process has CPU time, memory,
+process-count, output, workspace-size, workspace-file, and timeout limits, with
+unified C++/Java/Python OOM classification (`MLE`). Submissions use absolute
+project-local command paths and `shell=False` with no network access. The web
+layer enforces a strict Content-Security-Policy (`script-src 'self'; style-src
+'self' 'nonce-...'`, zero `'unsafe-inline'`, unique per-request nonce), CSRF
+protection, login rate limiting, and session-token validation. Core safety,
+concurrency, and judging invariants are formally proved in Z3
+(`scripts/verify_invariants_z3.py`, 241 invariants proved).
 Sandbox jobs and worker processes run at below-normal priority so idle CPU can
 be used fully while the desktop and web server stay preemptible, and submissions
 cannot raise themselves to HIGH/REALTIME. Queue admission limits, per-user

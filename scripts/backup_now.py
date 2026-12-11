@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     from app.utils.backup import create_backup
     from app.utils.backup import list_backups
 
-    app = create_app(args.config, start_judge_engine=False)
+    app = create_app(args.config, start_judge_engine=False, initialize_database=False)
     database_uri = app.config.get('SQLALCHEMY_DATABASE_URI', '')
     backup_dir = app.config.get('BACKUP_DIR')
     keep = args.keep if args.keep is not None else app.config.get('BACKUP_KEEP', 14)
@@ -46,7 +46,8 @@ def main(argv: list[str] | None = None) -> int:
         print('No backup directory is configured.', file=sys.stderr)
         return 1
 
-    result = create_backup(database_uri, backup_dir, keep=keep)
+    min_free_bytes = app.config.get('BACKUP_MIN_FREE_BYTES', 64 * 1024 * 1024)
+    result = create_backup(database_uri, backup_dir, keep=keep, min_free_bytes=min_free_bytes)
     if not result.created:
         print(f'Backup was not created: {result.reason}', file=sys.stderr)
         return 1

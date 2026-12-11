@@ -46,3 +46,20 @@ def test_dispatch_interval_uses_bounded_host_backoff_config(app, monkeypatch):
     engine = JudgeEngine(app, config_name='testing')
 
     assert engine.dispatch_interval_seconds == 0.25
+
+
+def test_second_engine_on_the_same_database_refuses_to_start(app):
+    from app import create_app
+
+    other = create_app(
+        'testing',
+        start_judge_engine=False,
+        config_overrides={
+            'SQLALCHEMY_DATABASE_URI': app.config['SQLALCHEMY_DATABASE_URI'],
+            'BASE_DIR': app.config['BASE_DIR'],
+            'JUDGE_LOG_DIR': app.config['JUDGE_LOG_DIR'],
+            'BACKUP_ENABLED': False,
+        },
+    )
+
+    assert other.judge_engine.start() is False

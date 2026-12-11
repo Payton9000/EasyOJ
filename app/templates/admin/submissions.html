@@ -1,6 +1,6 @@
 {% extends "admin/admin_base.html" %}
 {% block admin_content %}
-<h2>{{ t('admin.all_submissions') }}</h2>
+<h1 class="page-title">{{ t('admin.all_submissions') }}</h1>
 {#- The old free-text box was never read by the view, so searching did nothing.
     These filters map to the parameters the route actually supports. -#}
 <div class="admin-toolbar">
@@ -21,7 +21,7 @@
 {% if submissions %}
 <div class="table-wrap">
     <table>
-        <thead><tr><th>ID</th><th>{{ t('admin.users') }}</th><th>{{ t('admin.problems') }}</th><th>{{ t('admin.contests') }}</th><th>{{ t('submissions.language') }}</th><th>{{ t('submissions.status') }}</th><th>{{ t('admin.time') }}</th><th>{{ t('admin.memory') }}</th><th>{{ t('submissions.submitted_at') }}</th><th>{{ t('admin.actions') }}</th></tr></thead>
+        <thead><tr><th scope="col">ID</th><th scope="col">{{ t('admin.users') }}</th><th scope="col">{{ t('admin.problems') }}</th><th scope="col">{{ t('admin.contests') }}</th><th scope="col">{{ t('submissions.language') }}</th><th scope="col">{{ t('submissions.status') }}</th><th scope="col">{{ t('admin.time') }}</th><th scope="col">{{ t('admin.memory') }}</th><th scope="col">{{ t('submissions.submitted_at') }}</th><th scope="col">{{ t('admin.actions') }}</th></tr></thead>
         <tbody>
         {% for s in submissions %}
             <tr>
@@ -46,11 +46,11 @@
     </table>
 </div>
 {% if paginated.pages > 1 %}
-<div class="admin-pagination">
+<nav class="admin-pagination" aria-label="{{ t('admin.pagination') }}">
     {% if paginated.has_prev %}<a href="{{ url_for('admin.submissions_list', page=paginated.prev_num, user_id=user_id, problem_id=problem_id, status=status) }}" class="btn btn-secondary">{{ t('pagination.prev') }}</a>{% endif %}
     <span>{{ t('admin.page_of', page=paginated.page, pages=paginated.pages) }}</span>
     {% if paginated.has_next %}<a href="{{ url_for('admin.submissions_list', page=paginated.next_num, user_id=user_id, problem_id=problem_id, status=status) }}" class="btn btn-secondary">{{ t('pagination.next') }}</a>{% endif %}
-</div>
+</nav>
 {% endif %}
 {% else %}<p class="empty-state">{{ t('admin.empty_submissions') }}</p>{% endif %}
 {% endblock %}

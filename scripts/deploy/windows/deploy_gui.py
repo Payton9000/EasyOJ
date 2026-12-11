@@ -68,13 +68,22 @@ class BoundedDeploymentLog:
     def _rotate(self) -> None:
         oldest = self.path.with_name(f'{self.path.name}.{self.backups}')
         if oldest.exists():
-            oldest.unlink()
+            try:
+                oldest.unlink()
+            except OSError:
+                return
         for index in range(self.backups - 1, 0, -1):
             source = self.path.with_name(f'{self.path.name}.{index}')
             if source.exists():
-                source.replace(self.path.with_name(f'{self.path.name}.{index + 1}'))
+                try:
+                    source.replace(self.path.with_name(f'{self.path.name}.{index + 1}'))
+                except OSError:
+                    return
         if self.path.exists():
-            self.path.replace(self.path.with_name(f'{self.path.name}.1'))
+            try:
+                self.path.replace(self.path.with_name(f'{self.path.name}.1'))
+            except OSError:
+                return
 
 
 def _read_log_tail(path: Path, max_bytes: int = 16 * 1024) -> str:
@@ -86,31 +95,37 @@ def _read_log_tail(path: Path, max_bytes: int = 16 * 1024) -> str:
         return stream.read().decode('utf-8', errors='replace').strip() or '(empty)'
 
 
-def _capture_process_output(
-    process: subprocess.Popen, deployment_log: BoundedDeploymentLog
-) -> None:
-    output = getattr(process, 'stdout', None)
-    if output is None:
-        return
-    try:
-        lines: Iterable[bytes | str] = output
-        for line in lines:
-            if isinstance(line, bytes):
-                line = line.decode('utf-8', errors='replace')
-            deployment_log.append(line)
-    finally:
-        close = getattr(output, 'close', None)
-        if close is not None:
-            close()
-
-
 def _stop_failed_process(process: subprocess.Popen) -> None:
     if process.poll() is None:
-        process.terminate()
-        try:
-            process.wait(timeout=3)
-        except (subprocess.TimeoutExpired, OSError):
-            process.kill()
+        if os.name == 'nt':
+            try:
+                subprocess.run(
+                    ['taskkill', '/F', '/T', '/PID', str(process.pid)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=5,
+                    check=False,
+                    shell=False,
+                )
+            except OSError:
+                pass
+        else:
+            try:
+                import psutil
+                parent = psutil.Process(process.pid)
+                for child in parent.children(recursive=True):
+                    try:
+                        child.terminate()
+                    except psutil.Error:
+                        pass
+            except Exception:
+                pass
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except (subprocess.TimeoutExpired, OSError):
+                process.kill()
 
 
 def _configured_port(root: Path) -> int:
@@ -121,34 +136,58 @@ def _configured_port(root: Path) -> int:
             if '=' in line and not line.lstrip().startswith('#'):
                 key, value = line.split('=', 1)
                 values[key.strip()] = value.strip()
-    raw_port = os.environ.get('EASYOJ_PORT') or values.get('EASYOJ_PORT') or '5000'
+    raw_port = (os.environ.get('EASYOJ_PORT') or values.get('EASYOJ_PORT') or '5000').strip().strip('"\'')
     try:
         return max(1, min(65535, int(raw_port)))
     except ValueError:
         return 5000
 
 
-def _port_is_open(port: int) -> bool:
-    try:
-        with socket.create_connection(('127.0.0.1', port), timeout=0.2):
-            return True
-    except OSError:
-        return False
+def _configured_host(root: Path) -> str:
+    values = {}
+    env_file = root / '.env'
+    if env_file.is_file():
+        for line in env_file.read_text(encoding='utf-8').splitlines():
+            if '=' in line and not line.lstrip().startswith('#'):
+                key, value = line.split('=', 1)
+                values[key.strip()] = value.strip()
+    return (os.environ.get('EASYOJ_HOST') or values.get('EASYOJ_HOST') or '').strip().strip('"\'')
 
 
-def _wait_for_server(port: int, timeout_seconds: float = 10) -> bool:
-    deadline = time.monotonic() + timeout_seconds
-    while time.monotonic() < deadline:
+def _probe_hosts(host: str | None) -> tuple[str, ...]:
+    cleaned = (host or '').strip().strip('[]')
+    if cleaned and cleaned not in {'0.0.0.0', '::', '*', '127.0.0.1', 'localhost'}:
+        return (cleaned, '127.0.0.1')
+    return ('127.0.0.1',)
+
+
+def _port_is_open(port: int, host: str | None = None) -> bool:
+    for probe_host in _probe_hosts(host):
         try:
-            with urllib.request.urlopen(
-                f'http://127.0.0.1:{port}/healthz', timeout=0.5
-            ) as response:
-                if response.status == 200:
-                    payload = response.read().decode('utf-8')
-                    if json.loads(payload) == HEALTH_MARKER:
-                        return True
-        except (OSError, ValueError, TypeError, urllib.error.URLError):
-            pass
+            with socket.create_connection((probe_host, port), timeout=0.2):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _wait_for_server(port: int, timeout_seconds: float = 30, host: str | None = None) -> bool:
+    deadline = time.monotonic() + timeout_seconds
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    probe_hosts = _probe_hosts(host)
+    while time.monotonic() < deadline:
+        for probe_host in probe_hosts:
+            url_host = f'[{probe_host}]' if ':' in probe_host else probe_host
+            try:
+                with opener.open(
+                    f'http://{url_host}:{port}/healthz', timeout=0.5
+                ) as response:
+                    if response.status == 200:
+                        payload = response.read().decode('utf-8')
+                        if json.loads(payload) == HEALTH_MARKER:
+                            return True
+            except (OSError, ValueError, TypeError, urllib.error.URLError):
+                pass
         time.sleep(0.2)
     return False
 
@@ -228,34 +267,35 @@ def run_server(root: Path, log: Callable[[str], None]) -> None:
             'EasyOJ is not set up yet. Double-click 启动 EasyOJ.bat and finish the setup page.'
         )
     port = _configured_port(root)
-    if _port_is_open(port):
+    host = _configured_host(root)
+    has_custom_host = _probe_hosts(host) != ('127.0.0.1',)
+    port_open = _port_is_open(port, host=host) if has_custom_host else _port_is_open(port)
+    if port_open:
         raise DeploymentError(f'Port {port} is already in use; the server may already be running.')
     flags = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
     if os.name == 'nt':
-        flags |= getattr(subprocess, 'DETACHED_PROCESS', 0)
         flags |= getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-    production_log = BoundedDeploymentLog(root / PRODUCTION_LOG_RELATIVE_PATH)
+    log_path = root / PRODUCTION_LOG_RELATIVE_PATH
+    production_log = BoundedDeploymentLog(log_path)
     production_log.append('Starting EasyOJ production server')
-    process = subprocess.Popen(
-        [str(python_path), 'run.py', 'production'],
-        cwd=str(root),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        bufsize=1,
-        creationflags=flags,
-        shell=False,
-    )
-    capture_thread = threading.Thread(
-        target=_capture_process_output,
-        args=(process, production_log),
-        name='EasyOJProductionLog',
-        daemon=True,
-    )
-    capture_thread.start()
-    if not _wait_for_server(port):
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_handle = open(log_path, 'ab')
+    try:
+        process = subprocess.Popen(
+            [str(python_path), 'run.py', 'production'],
+            cwd=str(root),
+            stdin=subprocess.DEVNULL,
+            stdout=log_handle,
+            stderr=subprocess.STDOUT,
+            creationflags=flags,
+            shell=False,
+        )
+    finally:
+        log_handle.close()
+    server_ready = _wait_for_server(port, host=host) if has_custom_host else _wait_for_server(port)
+    if not server_ready:
         _stop_failed_process(process)
-        capture_thread.join(timeout=1)
-        tail = _read_log_tail(root / PRODUCTION_LOG_RELATIVE_PATH)
+        tail = _read_log_tail(log_path)
         raise DeploymentError(
             f'Server did not become ready on port {port}. '
             f'Production log: {root / PRODUCTION_LOG_RELATIVE_PATH}\n{tail}'
@@ -371,7 +411,14 @@ def create_app(root: Path) -> None:
     def poll_events() -> None:
         try:
             while True:
-                append(events.get_nowait())
+                item = events.get_nowait()
+                if isinstance(item, tuple) and len(item) == 2 and item[0] == 'call':
+                    try:
+                        item[1]()
+                    except Exception as exc:
+                        append(f'ERROR: {exc}')
+                else:
+                    append(str(item))
         except queue.Empty:
             pass
         if not busy['value']:
@@ -379,19 +426,32 @@ def create_app(root: Path) -> None:
                 button.configure(state='normal')
         window.after(150, poll_events)
 
+    def schedule_ui(fn: Callable[[], None]) -> None:
+        events.put(('call', fn))
+
+    def _is_server_alive() -> bool:
+        try:
+            port = _configured_port(root)
+            with socket.create_connection(('127.0.0.1', port), timeout=0.3):
+                return True
+        except OSError:
+            return False
+
     # The server keeps running in its own detached process, so hiding this window
     # is safe. Minimising to the notification area keeps it out of the taskbar for
     # the rest of the school day without the operator having to stop anything.
     state = {'server_running': False}
     tray = TrayIcon(
         'EasyOJ deployment',
-        on_open=lambda: window.after(0, restore_window),
-        on_exit=lambda: window.after(0, quit_assistant),
+        on_open=lambda: schedule_ui(restore_window),
+        on_exit=lambda: schedule_ui(quit_assistant),
     )
 
     def tray_tooltip() -> str:
-        if state['server_running']:
+        if state['server_running'] and _is_server_alive():
             return f'EasyOJ - serving on port {_configured_port(root)}'
+        if state['server_running']:
+            state['server_running'] = False
         return 'EasyOJ deployment assistant'
 
     def hide_to_tray() -> None:
@@ -416,16 +476,17 @@ def create_app(root: Path) -> None:
 
     def on_close() -> None:
         # Closing the window must not look like it stopped a running server.
-        if state['server_running']:
+        if state['server_running'] and _is_server_alive():
             hide_to_tray()
             tray.notify('EasyOJ', 'The server is still running in the background.')
         else:
+            state['server_running'] = False
             quit_assistant()
 
     def start_server_and_track(project_root: Path, log: Callable[[str], None]) -> None:
         run_server(project_root, log)
         state['server_running'] = True
-        window.after(0, lambda: tray.update_tooltip(tray_tooltip()))
+        schedule_ui(lambda: tray.update_tooltip(tray_tooltip()))
 
     def toggle_autostart() -> None:
         """One button: enable when off, remove when on."""
@@ -437,8 +498,8 @@ def create_app(root: Path) -> None:
 
         def run(project_root: Path, log: Callable[[str], None]) -> None:
             action(project_root, log)
-            window.after(0, refresh_autostart_label)
-            window.after(0, sync_autostart_button)
+            schedule_ui(refresh_autostart_label)
+            schedule_ui(sync_autostart_button)
 
         start(run)
 

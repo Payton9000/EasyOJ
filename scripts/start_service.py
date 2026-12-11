@@ -39,26 +39,71 @@ def _configure_logging() -> logging.Logger:
     return logging.getLogger('easyoj.service')
 
 
+def _configured_host() -> str:
+    raw = os.environ.get('EASYOJ_HOST', '').strip().strip('\'"')
+    env_file = PROJECT_ROOT / '.env'
+    if not raw and env_file.is_file():
+        for line in env_file.read_text(encoding='utf-8').splitlines():
+            if line.strip().startswith('EASYOJ_HOST='):
+                raw = line.split('=', 1)[1].strip().strip('\'"')
+                break
+    return raw or '127.0.0.1'
+
+
+def _probe_hosts() -> tuple[str, ...]:
+    configured = _configured_host()
+    hosts = ['127.0.0.1']
+    if configured and configured not in ('0.0.0.0', '::', '*', '127.0.0.1'):
+        hosts.append(configured)
+    return tuple(hosts)
+
+
 def _port_in_use(port: int) -> bool:
-    try:
-        with socket.create_connection(('127.0.0.1', port), timeout=0.5):
-            return True
-    except OSError:
-        return False
+    for host in _probe_hosts():
+        try:
+            with socket.create_connection((host, port), timeout=0.5):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def _configured_port() -> int:
-    raw = os.environ.get('EASYOJ_PORT', '')
+    raw = os.environ.get('EASYOJ_PORT', '').strip().strip('\'"')
     env_file = PROJECT_ROOT / '.env'
     if not raw and env_file.is_file():
         for line in env_file.read_text(encoding='utf-8').splitlines():
             if line.strip().startswith('EASYOJ_PORT='):
-                raw = line.split('=', 1)[1].strip()
+                raw = line.split('=', 1)[1].strip().strip('\'"')
                 break
     try:
         return max(1, min(65535, int(raw or 5000)))
     except ValueError:
         return 5000
+
+
+def _easyoj_healthy(port: int) -> bool:
+    import urllib.error
+    import urllib.request
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    for host in _probe_hosts():
+        url_host = f'[{host}]' if ':' in host and not host.startswith('[') else host
+        try:
+            with opener.open(f'http://{url_host}:{port}/healthz', timeout=1.0) as resp:
+                body = resp.read(2048).decode('utf-8', 'replace')
+                if resp.status in (200, 503) and ('"status"' in body or 'easyoj' in body.lower()):
+                    return True
+        except urllib.error.HTTPError as exc:
+            if exc.code == 503:
+                try:
+                    body = exc.read(2048).decode('utf-8', 'replace')
+                except Exception:
+                    body = ''
+                if '"status"' in body or 'easyoj' in body.lower():
+                    return True
+        except Exception:
+            continue
+    return False
 
 
 def main() -> int:
@@ -67,8 +112,11 @@ def main() -> int:
 
     port = _configured_port()
     if _port_in_use(port):
-        logger.info('Port %s already serving; not starting a second instance.', port)
-        return 0
+        if _easyoj_healthy(port):
+            logger.info('Port %s already serving EasyOJ; not starting a second instance.', port)
+            return 0
+        logger.error('Port %s is occupied by another service (not EasyOJ /healthz).', port)
+        return 1
 
     # First-run writes .env from the loopback setup page; production refuses
     # to start without it.
@@ -86,14 +134,56 @@ def main() -> int:
 
     from dotenv import load_dotenv
 
-    load_dotenv(PROJECT_ROOT / '.env', override=False)
+    load_dotenv(PROJECT_ROOT / '.env', override=False, interpolate=False)
 
+    import signal
     last_error: Exception | None = None
-    for attempt in range(1, STARTUP_ATTEMPTS + 1):
-        try:
-            from waitress import serve
+    app = None
+    active_server = {'server': None}
 
-            from app import create_app
+    def _close_waitress(srv):
+        if srv is None:
+            return
+        try:
+            srv.close()
+        except Exception:
+            pass
+        for channel in list(getattr(srv, '_map', {}).values()):
+            if channel is srv:
+                continue
+            try:
+                channel.close()
+            except Exception:
+                pass
+        dispatcher = getattr(srv, 'task_dispatcher', None)
+        if dispatcher is not None:
+            try:
+                dispatcher.shutdown(cancel_pending=True, timeout=2)
+            except Exception:
+                pass
+
+    def _handle_signal(_signum, _frame):
+        srv = active_server.get('server')
+        if srv is not None:
+            _close_waitress(srv)
+            return
+        raise SystemExit(0)
+
+    for _sig_name in ('SIGTERM', 'SIGINT'):
+        _sig = getattr(signal, _sig_name, None)
+        if _sig is not None:
+            try:
+                signal.signal(_sig, _handle_signal)
+            except (OSError, ValueError):
+                pass
+
+    for attempt in range(1, STARTUP_ATTEMPTS + 1):
+        app = None
+        server = None
+        try:
+            from waitress import create_server
+
+            from app import create_app, stop_background_schedulers
 
             app = create_app('production', start_judge_engine=True)
             host = os.environ.get('EASYOJ_HOST', '0.0.0.0')
@@ -105,10 +195,41 @@ def main() -> int:
                 attempt,
                 threads,
             )
-            serve(app, host=host, port=port, threads=threads, connection_limit=256)
+            server = create_server(app, host=host, port=port, threads=threads, connection_limit=256)
+            active_server['server'] = server
+            server.run()
             return 0
         except Exception as exc:  # noqa: BLE001 - unattended launcher boundary
             last_error = exc
+        finally:
+            active_server['server'] = None
+            _close_waitress(server)
+            if app is not None:
+                try:
+                    from app import stop_background_schedulers
+                    stop_background_schedulers(app)
+                except Exception:
+                    pass
+                try:
+                    eng = getattr(app, 'judge_engine', None)
+                    if eng is not None:
+                        eng.stop()
+                except Exception:
+                    logger.exception('Could not stop judge engine during shutdown')
+        if last_error is not None:
+            if app is not None:
+                pass
+                # The previous attempt's engine still owns workers and the lease;
+                # leaving it alive makes every retry fail closed.
+                try:
+                    if not app.judge_engine.stop():
+                        logger.error(
+                            'Previous judge engine kept its lease; exiting instead of '
+                            'serving without a working judge'
+                        )
+                        return 1
+                except Exception:
+                    logger.exception('Could not stop the previous judge engine')
             logger.exception('Start attempt %s/%s failed', attempt, STARTUP_ATTEMPTS)
             if attempt < STARTUP_ATTEMPTS:
                 time.sleep(RETRY_DELAY_SECONDS)

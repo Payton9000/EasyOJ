@@ -3,8 +3,12 @@ from io import BytesIO
 from pathlib import Path
 
 from app import db
+from app.models.judge_task import JudgeTask
 from app.models.problem import Problem
 from app.models.user import User
+from tests.utils import create_user
+from tests.utils import login
+from tests.utils import make_submission
 
 
 def _create_admin(app, username='limits_admin'):
@@ -29,14 +33,6 @@ def _create_admin(app, username='limits_admin'):
         return problem.id
 
 
-def _login(client, username):
-    return client.post(
-        '/login',
-        data={'username': username, 'password': 'Password123!'},
-        follow_redirects=False,
-    )
-
-
 def _upload(
     client, problem_id, input_name='1.in', output_name='1.out', input_data=b'1', output_data=b'1'
 ):
@@ -58,7 +54,7 @@ def _files(app, problem_id):
 
 def test_upload_rejects_oversized_input_without_partial_files(client, app, monkeypatch):
     problem_id = _create_admin(app, 'size_limits_admin')
-    _login(client, 'size_limits_admin')
+    login(client, 'size_limits_admin', 'Password123!', follow_redirects=False)
     monkeypatch.setitem(app.config, 'TESTCASE_MAX_INPUT_BYTES', 3)
 
     response = _upload(client, problem_id, input_data=b'1234', output_data=b'1')
@@ -69,7 +65,7 @@ def test_upload_rejects_oversized_input_without_partial_files(client, app, monke
 
 def test_upload_rejects_path_traversal_filename_without_partial_files(client, app):
     problem_id = _create_admin(app, 'filename_limits_admin')
-    _login(client, 'filename_limits_admin')
+    login(client, 'filename_limits_admin', 'Password123!', follow_redirects=False)
 
     response = _upload(client, problem_id, input_name='../escape.in')
 
@@ -79,7 +75,7 @@ def test_upload_rejects_path_traversal_filename_without_partial_files(client, ap
 
 def test_upload_enforces_case_and_problem_quota(client, app, monkeypatch):
     problem_id = _create_admin(app, 'quota_limits_admin')
-    _login(client, 'quota_limits_admin')
+    login(client, 'quota_limits_admin', 'Password123!', follow_redirects=False)
     for key, value in {
         'TESTCASE_MAX_COUNT': 1,
         'TESTCASE_MAX_PROBLEM_BYTES': 4,
@@ -95,7 +91,7 @@ def test_upload_enforces_case_and_problem_quota(client, app, monkeypatch):
 
 def test_upload_rejects_when_global_quota_would_be_exceeded(client, app, monkeypatch):
     problem_id = _create_admin(app, 'global_limits_admin')
-    _login(client, 'global_limits_admin')
+    login(client, 'global_limits_admin', 'Password123!', follow_redirects=False)
     for key, value in {
         'TESTCASE_MAX_GLOBAL_BYTES': 5,
         'TESTCASE_MAX_PROBLEM_BYTES': 100,
@@ -108,3 +104,72 @@ def test_upload_rejects_when_global_quota_would_be_exceeded(client, app, monkeyp
 
     assert response.status_code == 302
     assert _files(app, problem_id) == []
+
+
+def test_testcase_page_ignores_non_numeric_files(client, app):
+    """A hand-copied sample.in must not turn the admin page into a 500."""
+    problem_id = _create_admin(app, 'sample_files_admin')
+    directory = Path(app.config['BASE_DIR']) / 'data' / 'problems' / str(problem_id) / 'testcases'
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / '1.in').write_text('1', encoding='utf-8')
+    (directory / '1.out').write_text('1', encoding='utf-8')
+    (directory / 'sample.in').write_text('x', encoding='utf-8')
+    (directory / 'sample.out').write_text('x', encoding='utf-8')
+
+    login(client, 'sample_files_admin', 'Password123!', follow_redirects=False)
+    response = client.get(f'/admin/problem/{problem_id}/testcases')
+
+    assert response.status_code == 200
+
+
+def _make_running_task(app, problem_id, username):
+    with app.app_context():
+        user = create_user(username, f'{username}@example.com')
+        submission = make_submission(user.id, problem_id, status='Judging')
+        db.session.add(submission)
+        db.session.flush()
+        # Use a live worker name when the session engine is running, otherwise
+        # the dispatcher's dead-worker sweep requeues this fabricated row during
+        # the test and invalidates the guard premise.
+        workers = getattr(app.judge_engine, 'worker_processes', ())
+        worker_name = workers[0].name if workers else 'JudgeWorker-busy'
+        db.session.add(
+            JudgeTask(
+                submission_id=submission.id,
+                status='Running',
+                worker_id=worker_name,
+            )
+        )
+        db.session.commit()
+
+
+def test_testcase_delete_is_refused_while_the_problem_is_judging(client, app):
+    problem_id = _create_admin(app, 'busy_delete_admin')
+    directory = Path(app.config['BASE_DIR']) / 'data' / 'problems' / str(problem_id) / 'testcases'
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / '1.in').write_text('1', encoding='utf-8')
+    (directory / '1.out').write_text('1', encoding='utf-8')
+    _make_running_task(app, problem_id, 'busy_delete_student')
+
+    login(client, 'busy_delete_admin', 'Password123!', follow_redirects=False)
+    response = client.post(f'/admin/problem/{problem_id}/delete_testcase/1')
+
+    assert response.status_code == 302
+    assert (directory / '1.in').exists()
+    assert (directory / '1.out').exists()
+
+
+def test_testcase_upload_is_refused_while_the_problem_is_judging(client, app):
+    problem_id = _create_admin(app, 'busy_upload_admin')
+    directory = Path(app.config['BASE_DIR']) / 'data' / 'problems' / str(problem_id) / 'testcases'
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / '1.in').write_text('1', encoding='utf-8')
+    (directory / '1.out').write_text('1', encoding='utf-8')
+    before = _files(app, problem_id)
+    _make_running_task(app, problem_id, 'busy_upload_student')
+
+    login(client, 'busy_upload_admin', 'Password123!', follow_redirects=False)
+    response = _upload(client, problem_id, '2.in', '2.out', b'2', b'2')
+
+    assert response.status_code == 302
+    assert _files(app, problem_id) == before

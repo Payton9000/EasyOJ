@@ -5,10 +5,7 @@ from datetime import timezone
 from app import db
 from app.models.contest import Contest
 from tests.utils import create_user
-
-
-def _login(client, username):
-    return client.post('/login', data={'username': username, 'password': 'password123'})
+from tests.utils import login
 
 
 def test_contest_time_edit_round_trip_and_public_display_use_local_time(client, app):
@@ -28,7 +25,7 @@ def test_contest_time_edit_round_trip_and_public_display_use_local_time(client, 
             db.session.commit()
             contest_id = contest.id
 
-        _login(client, 'time_roundtrip_admin')
+        login(client, 'time_roundtrip_admin', follow_redirects=False)
         edit_page = client.get(f'/admin/contest/{contest_id}/edit')
         edit_html = edit_page.get_data(as_text=True)
         assert 'value="2035-06-15T09:30"' in edit_html

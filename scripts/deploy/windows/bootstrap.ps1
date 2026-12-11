@@ -42,8 +42,12 @@ if (-not (Test-Path -LiteralPath $localPython -PathType Leaf)) {
     } else {
         $bundled = Join-Path $root "runtime\python\python.exe"
         if (Test-Path -LiteralPath $bundled -PathType Leaf) {
-            $bootstrap = $bundled
-        } else {
+            & $bundled -c "import venv, ensurepip" *> $null
+            if ($LASTEXITCODE -eq 0) {
+                $bootstrap = $bundled
+            }
+        }
+        if (-not $bootstrap) {
             $pythonFromPath = Get-Command "py.exe" -ErrorAction SilentlyContinue
             if ($pythonFromPath) {
                 $bootstrap = $pythonFromPath.Source

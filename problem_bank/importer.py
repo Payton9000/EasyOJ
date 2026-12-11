@@ -1,11 +1,14 @@
 """Idempotent import and repair helpers for the local problem bank."""
 
 import os
+import shutil
 import tempfile
 import threading
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.utils.file_utils import _is_reparse_or_symlink, validate_testcase_directory
 from problem_bank.validation import validate_catalog
 
 _IMPORT_LOCK = threading.RLock()
@@ -41,9 +44,15 @@ def _canonical_case_text(value):
 
 def _write_case_files(base_dir, problem_id, cases):
     problem_dir = Path(base_dir) / 'data' / 'problems' / str(problem_id)
-    problem_dir.mkdir(parents=True, exist_ok=True)
     target_dir = problem_dir / 'testcases'
+    validate_testcase_directory(str(target_dir))
+    problem_dir.mkdir(parents=True, exist_ok=True)
+    if target_dir.exists():
+        for entry in target_dir.iterdir():
+            if entry.is_symlink() or _is_reparse_or_symlink(str(entry)):
+                raise ValueError(f'Symlink testcase entry rejected: {entry}')
     stage_dir = Path(tempfile.mkdtemp(prefix='.testcases-', dir=str(problem_dir)))
+    backup_dir = None
     try:
         for index, case in enumerate(cases, 1):
             (stage_dir / f'{index}.in').write_text(
@@ -53,18 +62,27 @@ def _write_case_files(base_dir, problem_id, cases):
                 _canonical_case_text(case.expected_output), encoding='utf-8', newline='\n'
             )
 
-        target_dir.mkdir(parents=True, exist_ok=True)
-        staged_names = {path.name for path in stage_dir.iterdir()}
-        # Replace numbered files only after every staged pair is complete.
-        for staged in sorted(stage_dir.iterdir()):
-            os.replace(staged, target_dir / staged.name)
-        for old_file in target_dir.iterdir():
-            if old_file.suffix in {'.in', '.out'} and old_file.name not in staged_names:
-                old_file.unlink()
+        if target_dir.exists():
+            backup_dir = problem_dir / f'.testcases-bak-{os.getpid()}-{os.urandom(4).hex()}'
+            os.replace(target_dir, backup_dir)
+            try:
+                os.replace(stage_dir, target_dir)
+            except OSError:
+                with suppress(OSError):
+                    os.replace(backup_dir, target_dir)
+                raise
+            with suppress(OSError):
+                shutil.rmtree(backup_dir)
+            backup_dir = None
+        else:
+            os.replace(stage_dir, target_dir)
     finally:
-        for leftover in stage_dir.iterdir():
-            leftover.unlink(missing_ok=True)
-        stage_dir.rmdir()
+        if stage_dir.exists() and not stage_dir.is_symlink():
+            with suppress(OSError):
+                shutil.rmtree(stage_dir)
+        if backup_dir is not None and backup_dir.exists() and not target_dir.exists():
+            with suppress(OSError):
+                os.replace(backup_dir, target_dir)
 
 
 def repair_legacy_problem_data(base_dir, problems):
@@ -83,10 +101,16 @@ def repair_legacy_problem_data(base_dir, problems):
             repaired_problems += 1
 
         testcase_dir = Path(base_dir) / 'data' / 'problems' / str(problem.id) / 'testcases'
+        if not testcase_dir.exists() or testcase_dir.is_symlink() or _is_reparse_or_symlink(str(testcase_dir)):
+            continue
+        try:
+            validate_testcase_directory(str(testcase_dir))
+        except Exception:
+            continue
         if not testcase_dir.is_dir():
             continue
         for path in testcase_dir.iterdir():
-            if path.suffix not in {'.in', '.out'} or not path.is_file():
+            if path.suffix not in {'.in', '.out'} or path.is_symlink() or _is_reparse_or_symlink(str(path)) or not path.is_file():
                 continue
             try:
                 value = path.read_text(encoding='utf-8')
@@ -94,8 +118,15 @@ def repair_legacy_problem_data(base_dir, problems):
                 continue
             normalised = _normalise_text(value)
             if normalised != value:
-                path.write_text(normalised, encoding='utf-8', newline='\n')
-                repaired_files += 1
+                tmp_fd, tmp_name = tempfile.mkstemp(prefix='.repair-', dir=str(testcase_dir))
+                try:
+                    with os.fdopen(tmp_fd, 'w', encoding='utf-8', newline='\n') as fh:
+                        fh.write(normalised)
+                    os.replace(tmp_name, path)
+                    repaired_files += 1
+                except OSError:
+                    with suppress(OSError):
+                        os.remove(tmp_name)
     return repaired_problems, repaired_files
 
 

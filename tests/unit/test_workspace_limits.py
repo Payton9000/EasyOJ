@@ -28,14 +28,34 @@ def test_vanishing_file_is_not_a_limit_violation(tmp_path, monkeypatch):
     (tmp_path / 'kept.txt').write_bytes(b'x' * 4)
     (tmp_path / 'gone.txt').write_bytes(b'y' * 4)
 
-    real_stat = os.stat
+    class _VanishingEntry:
+        def __init__(self, path):
+            self.path = str(path)
+            self.name = os.path.basename(self.path)
 
-    def flaky_stat(path, *args, **kwargs):
-        if str(path).endswith('gone.txt'):
-            raise FileNotFoundError(path)
-        return real_stat(path, *args, **kwargs)
+        def is_symlink(self):
+            return False
 
-    monkeypatch.setattr(sandbox.os, 'stat', flaky_stat)
+        def is_dir(self, follow_symlinks=False):
+            return False
+
+        def stat(self, follow_symlinks=False):
+            raise FileNotFoundError(self.path)
+
+    class _Scandir:
+        def __init__(self, entries):
+            self._entries = entries
+
+        def __iter__(self):
+            return iter(self._entries)
+
+        def close(self):
+            return None
+
+    real_entries = list(os.scandir(tmp_path))
+    entries = [entry for entry in real_entries if entry.name != 'gone.txt']
+    entries.append(_VanishingEntry(tmp_path / 'gone.txt'))
+    monkeypatch.setattr(sandbox.os, 'scandir', lambda _path: _Scandir(entries))
 
     size, files, exceeded = sandbox._workspace_usage(str(tmp_path), max_bytes=1024, max_files=8)
 

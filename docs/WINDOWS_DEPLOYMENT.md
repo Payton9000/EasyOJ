@@ -29,7 +29,7 @@ CodeMirror 编辑器已经编译在 `app/static/vendor/codemirror/`，部署不�
 
 或双击 **启动 EasyOJ.bat**。停止服务用 **停止 EasyOJ.bat**。
 
-生产模式使用 Waitress，监听 `0.0.0.0:5000` 供局域网访问，并默认按逻辑 CPU 数量启动判题 Worker（可用 `MAX_JUDGE_WORKERS` 限制）。本机自测时可设 `EASYOJ_HOST=127.0.0.1`。服务**不会**绑定 80 或 443（需要管理员权限和 TLS）。启动器会打印 `0.0.0.0:5000` 以及 RFC1918 教室地址；会忽略回环、链路本地、Cloudflare WARP（`198.18.0.0/15`）、CGNAT（`100.64.0.0/10`），并且在已有物理网卡时忽略 Hyper-V / Docker / WSL 虚拟网卡。请把 Windows 防火墙规则限制在校园网段。
+生产模式使用 Waitress，监听 `0.0.0.0:5000` 供局域网访问，并默认先启动 4 个判题 Worker，再按队列深度扩展到逻辑 CPU 数量（可用 `JUDGE_WARM_WORKERS` 和 `MAX_JUDGE_WORKERS` 调整）。本机自测时可设 `EASYOJ_HOST=127.0.0.1`。服务**不会**绑定 80 或 443（需要管理员权限和 TLS）。启动器会打印 `0.0.0.0:5000` 以及 RFC1918 教室地址；会忽略回环、链路本地、Cloudflare WARP（`198.18.0.0/15`）、CGNAT（`100.64.0.0/10`），并且在已有物理网卡时忽略 Hyper-V / Docker / WSL 虚拟网卡。请把 Windows 防火墙规则限制在校园网段。
 
 生产判题要求 Windows AppContainer 和 Job Object。任一能力或本地工具链缺失时，代码会被拒绝执行，而不会在无沙箱下降级运行。对学生提交不要设置 `JUDGE_REQUIRE_SANDBOX=0`。
 

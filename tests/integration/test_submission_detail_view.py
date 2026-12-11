@@ -5,12 +5,8 @@ from app import db
 from app.models.submission import Submission
 from tests.utils import create_problem
 from tests.utils import create_user
-
-
-def _login(client, username, password):
-    return client.post(
-        '/login', data={'username': username, 'password': password}, follow_redirects=True
-    )
+from tests.utils import login
+from tests.utils import make_submission
 
 
 def test_submission_detail_shows_case_trends_and_diff(client, app):
@@ -66,7 +62,7 @@ def test_submission_detail_shows_case_trends_and_diff(client, app):
 
         submission_id = submission.id
 
-    _login(client, 'detail_case_user', 'password123')
+    login(client, 'detail_case_user', 'password123')
 
     response = client.get(f'/submission/{submission_id}')
     assert response.status_code == 200
@@ -97,7 +93,7 @@ def test_submission_detail_structures_compile_errors(client, app):
         db.session.commit()
         submission_id = submission.id
 
-    _login(client, 'detail_ce_user', 'password123')
+    login(client, 'detail_ce_user', 'password123')
 
     response = client.get(f'/submission/{submission_id}')
     assert response.status_code == 200
@@ -131,7 +127,7 @@ def test_finished_submission_detail_does_not_auto_refresh(client, app):
         db.session.commit()
         submission_id = submission.id
 
-    _login(client, 'detail_norefresh_user', 'password123')
+    login(client, 'detail_norefresh_user', 'password123')
     response = client.get(f'/submission/{submission_id}')
 
     assert response.status_code == 200
@@ -142,18 +138,12 @@ def test_pending_submission_detail_still_auto_refreshes(client, app):
     with app.app_context():
         user = create_user('detail_refresh_user', 'detail_refresh_user@example.com')
         problem = create_problem('Detail Refresh Problem')
-        submission = Submission(
-            user_id=user.id,
-            problem_id=problem.id,
-            language='python',
-            code='print(3)',
-            status='Queued',
-        )
+        submission = make_submission(user.id, problem.id, code='print(3)', status='Queued')
         db.session.add(submission)
         db.session.commit()
         submission_id = submission.id
 
-    _login(client, 'detail_refresh_user', 'password123')
+    login(client, 'detail_refresh_user', 'password123')
     response = client.get(f'/submission/{submission_id}')
 
     assert response.status_code == 200
@@ -179,7 +169,7 @@ def test_submission_list_does_not_load_source_code(client, app):
             )
         db.session.commit()
 
-    _login(client, 'defer_list_user', 'password123')
+    login(client, 'defer_list_user', 'password123')
 
     statements = []
 

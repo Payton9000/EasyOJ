@@ -1,3 +1,4 @@
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -38,6 +39,7 @@ class _FakeWin32Job:
         job.info = info
 
 
+@pytest.mark.skipif(os.name != 'nt', reason='Windows Job Object API')
 def test_job_object_sets_aggregate_memory_limit_and_process_limit(monkeypatch):
     fake_job_api = _FakeWin32Job()
     monkeypatch.setattr(sandbox, 'win32job', fake_job_api, raising=False)
@@ -50,6 +52,7 @@ def test_job_object_sets_aggregate_memory_limit_and_process_limit(monkeypatch):
     assert job.info['JobMemoryLimit'] == 128 * 1024 * 1024
 
 
+@pytest.mark.skipif(os.name != 'nt', reason='Windows Job Object API')
 def test_job_object_locks_below_normal_priority_so_the_host_stays_interactive(monkeypatch):
     fake_job_api = _FakeWin32Job()
     monkeypatch.setattr(sandbox, 'win32job', fake_job_api, raising=False)
@@ -61,6 +64,7 @@ def test_job_object_locks_below_normal_priority_so_the_host_stays_interactive(mo
     assert limits['PriorityClass'] == sandbox.win32process.BELOW_NORMAL_PRIORITY_CLASS
 
 
+@pytest.mark.skipif(os.name != 'nt', reason='Windows Job Object API')
 def test_judge_background_priority_uses_below_normal(monkeypatch):
     called = []
     monkeypatch.setattr(sandbox, 'IS_WINDOWS', True)

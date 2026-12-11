@@ -1,3 +1,4 @@
+from app.utils.time_utils import utc_now
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -10,16 +11,12 @@ from app.models.submission import Submission
 from app.services.submission_service import enqueue_submission
 from tests.utils import create_problem
 from tests.utils import create_user
+from tests.utils import make_submission
 
 
 def _queued_submission(user_id, problem_id):
-    submission = Submission(
-        user_id=user_id,
-        problem_id=problem_id,
-        language='python',
-        code='print(1)',
-        status='Queued',
-        submitted_at=datetime.utcnow(),
+    submission = make_submission(
+        user_id, problem_id, status='Queued', submitted_at=utc_now()
     )
     db.session.add(submission)
     db.session.flush()
@@ -108,11 +105,10 @@ def test_enqueue_admission_is_atomic_for_concurrent_same_user_submissions(app, m
         if call_count == 1:
             first_handoff_started.set()
             release_first_handoff.wait(timeout=2)
-        with app.app_context():
-            submission = db.session.get(Submission, submission_id)
-            db.session.add(JudgeTask(submission_id=submission_id, status='Queued'))
-            submission.status = 'Queued'
-            db.session.commit()
+        submission = db.session.get(Submission, submission_id)
+        db.session.add(JudgeTask(submission_id=submission_id, status='Queued'))
+        submission.status = 'Queued'
+        db.session.commit()
         return True
 
     monkeypatch.setattr(app.judge_engine, 'submit_judge_task', slow_handoff)

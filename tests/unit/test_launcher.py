@@ -15,6 +15,11 @@ if str(SCRIPTS) not in sys.path:
 launcher = pytest.importorskip('launcher')
 
 
+pytestmark = pytest.mark.skipif(
+    os.name != 'nt', reason='Windows-only launcher or AppContainer behaviour'
+)
+
+
 @pytest.fixture(autouse=True)
 def _do_not_reexec_the_real_launcher(monkeypatch):
     """main() must not spawn this checkout's venv during unit tests."""

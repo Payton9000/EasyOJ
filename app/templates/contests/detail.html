@@ -27,77 +27,107 @@
     {% endif %}
 </section>
 
-{% if has_password and not password_ok and not participant and current_user.is_authenticated and contest.is_registration_open %}
+{% set show_password_card = has_password and not password_ok and not participant and not admin_view and current_user.is_authenticated and contest.is_registration_open %}
+{% if show_password_card %}
 <section class="card">
     <h2 class="section-title">{{ t('contest.registration_password') }}</h2>
     <p class="muted">{{ t('contest.protected_hint') }}</p>
     <form class="inline-form-row" method="POST" action="{{ url_for('web.contest_register', contest_id=contest.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="password" name="password" placeholder="{{ t('contest.password_placeholder') }}" required>
+        <label class="sr-only" for="contest-reg-password">{{ t('contest.registration_password') }}</label><input id="contest-reg-password" type="password" name="password" placeholder="{{ t('contest.password_placeholder') }}" required>
         <button class="btn btn-primary" id="contest-register-password" type="submit" data-action="contest-register">{{ t('contest.register') }}</button>
     </form>
 </section>
 {% endif %}
 
+{% if not show_password_card %}
 <section class="card">
     <h2 class="section-title">{{ t('contest.problems') }}</h2>
-    {% if participant %}
+    {% if participant and participant.is_disqualified %}
+        <div class="flash error" role="alert">{{ t('contest.disqualified_notice') }}</div>
+    {% elif participant or admin_view %}
         {% if problem_stats %}
         <div class="table-wrap">
             <table>
-                <thead><tr><th>{{ t('contest.alias') }}</th><th>{{ t('contests.title_label') }}</th><th>{{ t('problems.difficulty') }}</th><th>{{ t('contest.my_status') }}</th><th>{{ t('contest.submitted') }}</th><th>{{ t('contest.accepted') }}</th></tr></thead>
+                <thead><tr><th scope="col">{{ t('contest.alias') }}</th><th scope="col">{{ t('contests.title_label') }}</th><th scope="col">{{ t('problems.difficulty') }}</th><th scope="col">{{ t('contest.my_status') }}</th><th scope="col">{{ t('contest.submitted') }}</th><th scope="col">{{ t('contest.accepted') }}</th></tr></thead>
                 <tbody>
                 {% for item in problem_stats %}
                     {% set cp = item.contest_problem %}
                     <tr>
                         <td>{{ cp.display_alias }}</td>
                         <td><a href="{{ url_for('web.contest_problem_detail', contest_id=contest.id, alias=cp.display_alias) }}">{{ cp.problem.title }}</a></td>
-                        <td class="diff-{{ cp.problem.difficulty }}">{{ cp.problem.difficulty | capitalize }}</td>
+                        <td class="diff-{{ cp.problem.difficulty }}">{{ t('problems.' ~ cp.problem.difficulty) }}</td>
                         <td>
-                            {% if item.user_status == 'AC' %}<span class="status-AC">AC</span>
-                            {% elif item.user_status == 'WA' %}<span class="status-WA">WA ({{ item.user_attempts }})</span>
+                            {% if item.user_status == 'AC' %}<span class="status-AC">{{ t('submission.status.AC') }}</span>
+                            {% elif item.user_status == 'WA' %}<span class="status-WA">{{ t('submission.status.WA') }} ({{ item.user_attempts }})</span>
+                            {% elif item.user_status == 'Pending' %}<span class="status-Pending">{{ t('submission.status.Pending') }} ({{ item.user_attempts }})</span>
+                            {% elif item.user_status == 'CE' %}<span class="status-CE">{{ t('submission.status.CE') }} ({{ item.user_attempts }})</span>
+                            {% elif item.user_status == 'Failed' %}<span class="status-Failed">{{ t('submission.status.Failed') }} ({{ item.user_attempts }})</span>
                             {% else %}-{% endif %}
                         </td>
-                        <td>{{ item.submitted_count }}</td>
-                        <td>{{ item.accepted_count }}</td>
+                        <td>{{ item.submitted_count if item.submitted_count is not none else '-' }}</td>
+                        <td>{{ item.accepted_count if item.accepted_count is not none else '-' }}</td>
                     </tr>
                 {% endfor %}
                 </tbody>
             </table>
         </div>
+        {% elif contest.status == 'Pending' %}<div class="empty-state">{{ t('contest.submit_after_start') }}</div>
         {% else %}<div class="empty-state">{{ t('contest.no_assigned') }}</div>{% endif %}
         {#- The primary action depends on contest state: "submit" made no sense
             before the start (it bounced back) or after the end (read-only). -#}
         <div class="button-row">
-            {% if contest.problem_list and contest.status == 'Running' %}
-                <a href="{{ url_for('web.contest_problem_detail', contest_id=contest.id, alias=contest.problem_list[0].display_alias) }}" class="btn btn-primary">{{ t('contest.enter_first_problem', alias=contest.problem_list[0].display_alias) }}</a>
-            {% elif contest.problem_list and contest.status == 'Ended' %}
-                <a href="{{ url_for('web.contest_problem_detail', contest_id=contest.id, alias=contest.problem_list[0].display_alias) }}" class="btn btn-secondary">{{ t('contest.review_problems') }}</a>
-            {% elif contest.status == 'Pending' %}
-                <span class="badge info">{{ t('contest.submit_after_start') }}</span>
+            {% if participant %}
+                {% if contest.problem_list and contest.status == 'Running' %}
+                    <a href="{{ url_for('web.contest_problem_detail', contest_id=contest.id, alias=contest.problem_list[0].display_alias) }}" class="btn btn-primary">{{ t('contest.enter_first_problem', alias=contest.problem_list[0].display_alias) }}</a>
+                {% elif contest.problem_list and contest.status == 'Ended' %}
+                    <a href="{{ url_for('web.contest_problem_detail', contest_id=contest.id, alias=contest.problem_list[0].display_alias) }}" class="btn btn-secondary">{{ t('contest.review_problems') }}</a>
+                {% elif contest.status == 'Pending' %}
+                    <span class="badge info">{{ t('contest.submit_after_start') }}</span>
+                {% endif %}
+                <a href="{{ url_for('web.contest_submissions', contest_id=contest.id) }}" class="btn btn-secondary">{{ t('contest.my_submissions') }}</a>
             {% endif %}
-            <a href="{{ url_for('web.contest_submissions', contest_id=contest.id) }}" class="btn btn-secondary">{{ t('contest.my_submissions') }}</a>
             <a href="{{ url_for('web.contest_ranklist', contest_id=contest.id) }}" class="btn btn-secondary">{{ t('contest.ranklist') }}</a>
         </div>
     {% elif not current_user.is_authenticated %}
+        {% if contest.is_registration_open %}
         {#- A POST-only register button would 405 after the login round trip, so
             send anonymous visitors through sign-in and back to this page. -#}
         <div class="empty-state">
             <p>{{ t('contest.login_to_register') }}</p>
             <a class="btn btn-primary" href="{{ url_for('web.login', next=url_for('web.contest_detail', contest_id=contest.id)) }}">{{ t('auth.login') }}</a>
         </div>
+        {% elif registration_closed_reason == 'full' %}
+            <div class="empty-state">{{ t('flash.contest_full') }}</div>
+        {% elif registration_closed_reason == 'closed_at_start' %}
+            <div class="empty-state">{{ t('contest.registration_closed_detail', time=contest.start_time | local_datetime) }}</div>
+        {% else %}
+            <div class="empty-state">{{ t('contest.registration_closed') }}</div>
+        {% endif %}
+        {% if not has_password and contest.status != 'Pending' and (not contest.is_sealed or contest.status == 'Ended') %}
+        <div class="button-row">
+            <a href="{{ url_for('web.contest_ranklist', contest_id=contest.id) }}" class="btn btn-secondary">{{ t('contest.ranklist') }}</a>
+        </div>
+        {% endif %}
     {% else %}
         {% if contest.is_registration_open %}
-            {% if not (has_password and not password_ok) %}
             <form method="POST" action="{{ url_for('web.contest_register', contest_id=contest.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                {% if has_password %}
-                <div class="form-group"><label for="contest-password">{{ t('contest.password_placeholder') }}</label><input id="contest-password" type="password" name="password" required></div>
-                {% endif %}
                 <button class="btn btn-primary" id="contest-register" type="submit" data-action="contest-register">{{ t('contest.register') }}</button>
             </form>
-            {% endif %}
-        {% else %}<div class="empty-state">{{ t('contest.registration_closed_detail', time=contest.start_time | local_datetime) if contest.status != 'Ended' else t('contest.registration_closed') }}</div>{% endif %}
+        {% elif registration_closed_reason == 'full' %}
+            <div class="empty-state">{{ t('flash.contest_full') }}</div>
+        {% elif registration_closed_reason == 'closed_at_start' %}
+            <div class="empty-state">{{ t('contest.registration_closed_detail', time=contest.start_time | local_datetime) }}</div>
+        {% else %}
+            <div class="empty-state">{{ t('contest.registration_closed') }}</div>
+        {% endif %}
+        {% if not has_password and contest.status != 'Pending' and (not contest.is_sealed or contest.status == 'Ended') %}
+        <div class="button-row">
+            <a href="{{ url_for('web.contest_ranklist', contest_id=contest.id) }}" class="btn btn-secondary">{{ t('contest.ranklist') }}</a>
+        </div>
+        {% endif %}
     {% endif %}
 </section>
+{% endif %}
 {% endblock %}

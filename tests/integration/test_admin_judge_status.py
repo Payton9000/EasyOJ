@@ -1,23 +1,19 @@
 from types import SimpleNamespace
 
+from app.i18n import translate as t
 from app.judge.host_guard import HostSnapshot
 from tests.utils import create_user
-
-
-def _login_admin(client, app, username):
-    with app.app_context():
-        create_user(f'{username}_admin', f'{username}@example.com', role='admin')
-    response = client.post(
-        '/login',
-        data={'username': f'{username}_admin', 'password': 'password123'},
-        follow_redirects=True,
-    )
-    assert response.status_code == 200
+from tests.utils import login_admin
+from tests.utils import make_submission
 
 
 def test_judge_status_displays_host_protection_snapshot(client, app, monkeypatch):
-    _login_admin(client, app, 'judge_status_observable')
-
+    login_admin(
+        client,
+        'judge_status_observable_admin',
+        email='judge_status_observable@example.com',
+        create=True,
+    )
     engine = SimpleNamespace(
         is_running=True,
         max_workers=3,
@@ -52,25 +48,37 @@ def test_judge_status_displays_host_protection_snapshot(client, app, monkeypatch
 
 
 def test_judge_status_shows_unavailable_when_engine_is_missing(client, app, monkeypatch):
-    _login_admin(client, app, 'judge_status_unavailable')
+    login_admin(
+        client,
+        'judge_status_unavailable_admin',
+        email='judge_status_unavailable@example.com',
+        create=True,
+    )
     monkeypatch.setattr(app, 'judge_engine', None)
 
     response = client.get('/admin/judge_status')
 
     assert response.status_code == 200
     body = response.get_data(as_text=True)
-    assert '不可用' in body
+    assert t('admin.unavailable', locale='en') in body
+    assert '不可用' not in body
 
 
 def test_judge_status_shows_unavailable_when_guard_is_missing(client, app, monkeypatch):
-    _login_admin(client, app, 'judge_guard_missing')
+    login_admin(
+        client,
+        'judge_guard_missing_admin',
+        email='judge_guard_missing@example.com',
+        create=True,
+    )
     monkeypatch.setattr(app, 'judge_engine', SimpleNamespace(is_running=True, max_workers=1))
 
     response = client.get('/admin/judge_status')
 
     assert response.status_code == 200
     body = response.get_data(as_text=True)
-    assert '不可用' in body
+    assert t('admin.unavailable', locale='en') in body
+    assert '不可用' not in body
 
 
 def test_judge_status_task_rows_name_the_submitter_and_problem(client, app, monkeypatch):
@@ -81,20 +89,15 @@ def test_judge_status_task_rows_name_the_submitter_and_problem(client, app, monk
     """
     from app import db
     from app.models.judge_task import JudgeTask
-    from app.models.submission import Submission
     from tests.utils import create_problem
 
-    _login_admin(client, app, 'judge_status_rows')
+    login_admin(
+        client, 'judge_status_rows_admin', email='judge_status_rows@example.com', create=True
+    )
     with app.app_context():
         author = create_user('judge_row_author', 'judge_row_author@example.com')
         problem = create_problem('Judge Row Problem')
-        submission = Submission(
-            user_id=author.id,
-            problem_id=problem.id,
-            language='python',
-            code='print(1)',
-            status='Queued',
-        )
+        submission = make_submission(author.id, problem.id, status='Queued')
         db.session.add(submission)
         db.session.flush()
         db.session.add(JudgeTask(submission_id=submission.id, status='Queued'))

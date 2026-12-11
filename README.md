@@ -25,7 +25,7 @@ EasyOJ 是一个基于 Flask 的轻量级在线评测系统，面向学校局域
 | 5 | 管理员密码 | 至少 8 个字符，自行设置后不会打印或丢失。 |
 | 6 | 再输入一次密码 | 两次必须一致。 |
 
-学生自行注册时，用户名必须是 **3–32** 个字符，仅限小写字母、数字、`.`、`-` 或 `_`。
+学生自行注册与登录时，用户名会自动去除首尾空白并进行 NFKC 与不区分大小写规范化；规范化后须为 **3–32** 个字符，仅限小写字母、数字、`.`、`-` 或 `_`。
 
 点「完成配置」之后才会初始化数据库并导入内置题库。导入会改写仓库里的 `data/problems/` 测试点文件，这是正常现象，不必提交。
 
@@ -74,6 +74,22 @@ py -3 scripts\launcher.py start
 
 在同一局域网的其他电脑上打开 `http://<本机IP>:5000` 即可访问。请在 Windows 防火墙中限制为校内网段，不要暴露到公网。
 
+## Linux 部署
+
+EasyOJ 同样可以在 Linux 上运行（Ubuntu 24.04、Debian 12、Fedora 42、Arch 均已验证）。
+判题使用 bubblewrap 用户命名空间隔离文件系统与网络，`prlimit` 限制 CPU/地址空间，支持编译静态批量执行器 `easyoj_shim` 以实现单次容器复用多测试点评测（20 测试点 C++ 评测提速 **32.7×**），Python 3.10–3.13 都在测试矩阵内：
+
+```bash
+sudo apt install -y python3 python3-venv build-essential default-jdk bubblewrap util-linux
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+gcc -static -O2 -Wall -Wextra -s -o app/judge/easyoj_shim app/judge/easyoj_shim.c  # 可选：启用批量沙箱加速
+.venv/bin/python init_db.py
+.venv/bin/python scripts/verify_linux.py
+.venv/bin/python run.py production
+```
+
+完整的 systemd、沙箱和发行版说明见 [docs/LINUX_DEPLOYMENT.md](docs/LINUX_DEPLOYMENT.md)，详细性能评测见 [docs/PERFORMANCE.md](docs/PERFORMANCE.md)。
+
 ## 后台静默运行
 
 部署助手窗口提供了日常操作控制：
@@ -99,14 +115,15 @@ py -3 scripts\launcher.py start
 
 详见 [docs/WINDOWS_DEPLOYMENT.md](docs/WINDOWS_DEPLOYMENT.md)（中文）或 [docs/WINDOWS_DEPLOYMENT_EN.md](docs/WINDOWS_DEPLOYMENT_EN.md)（English）了解备份、防火墙、沙箱和故障恢复的详细说明。
 
-## 安全模型
+## 安全模型与形式化验证
 
-生产环境的判题在 Windows AppContainer 和 Job Object 不可用时会拒绝执行（fail-closed）。每个提交进程有 CPU 时间、内存、进程数、输出大小、工作区容量、工作区文件数和超时限制。提交代码使用项目内的绝对路径，禁止网络访问，启动方式为 `shell=False`。判题 Worker 默认每个逻辑 CPU 一个。沙箱进程和 Worker 以低于正常的优先级运行：主机空闲时仍可占满 CPU，桌面和 Web 服务需要时可以抢占，避免卡死；提交无法把自己提升到高优先级。队列准入限制、每用户并发限制和至少 1 GB 可用内存的监控防止内存耗尽导致死机。
+生产环境的判题在 Windows AppContainer + Job Object 或 Linux bubblewrap 沙箱不可用时会拒绝执行（fail-closed）。每个提交进程有 CPU 时间、内存、进程数、输出大小、工作区容量、工作区文件数和超时限制，并统一处理 C++/Java/Python OOM（归类为 `MLE`）。提交代码使用项目内的绝对路径，禁止网络访问，启动方式为 `shell=False`。Web 端启用严格内容安全策略（`script-src 'self'; style-src 'self' 'nonce-...'`，零 `'unsafe-inline'`，每请求独立 nonce）、CSRF 保护、登录速率限制与会话令牌校验。核心安全、并发与判题不变量均已固化为 Z3 形式化证明（`scripts/verify_invariants_z3.py`，241 项全通过）。
 
 ## 开发与验证
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe scripts\verify_invariants_z3.py
 .\.venv\Scripts\ruff.exe check app scripts tests problem_bank
 .\.venv\Scripts\python.exe scripts\verify_windows.py --safe --dev
 ```

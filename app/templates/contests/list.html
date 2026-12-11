@@ -19,7 +19,7 @@
     {% if contests %}
     <div class="table-wrap">
         <table>
-            <thead><tr><th>{{ t('contests.title_label') }}</th><th>{{ t('contests.status') }}</th><th>{{ t('contests.start') }}</th><th>{{ t('contests.end') }}</th><th>{{ t('contests.participants') }}</th><th>{{ t('contests.access') }}</th></tr></thead>
+            <thead><tr><th scope="col">{{ t('contests.title_label') }}</th><th scope="col">{{ t('contests.status') }}</th><th scope="col">{{ t('contests.start') }}</th><th scope="col">{{ t('contests.end') }}</th><th scope="col">{{ t('contests.participants') }}</th><th scope="col">{{ t('contests.access') }}</th></tr></thead>
             <tbody>
             {% for contest in contests %}
                 <tr>
@@ -43,13 +43,14 @@
     {% endif %}
 
     {% if paginated.pages > 1 %}
-    <nav class="pagination" aria-label="Contest pages">
-        {% if paginated.has_prev %}<a href="{{ url_for('web.contest_list', page=paginated.prev_num, q=q) }}">{{ t('pagination.prev') }}</a>{% endif %}
-        {% for p in range(1, paginated.pages + 1) %}
-            {% if p == paginated.page %}<span class="current">{{ p }}</span>
-            {% else %}<a href="{{ url_for('web.contest_list', page=p, q=q) }}">{{ p }}</a>{% endif %}
+    <nav class="pagination" aria-label="{{ t('contests.pagination') }}">
+        {% if paginated.has_prev %}<a href="{{ url_for('web.contest_list', page=paginated.prev_num, q=q or None) }}">{{ t('pagination.prev') }}</a>{% endif %}
+        {% for p in paginated.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+            {% if p is none %}<span class="ellipsis" aria-hidden="true">...</span>
+            {% elif p == paginated.page %}<span class="current" aria-current="page">{{ p }}</span>
+            {% else %}<a href="{{ url_for('web.contest_list', page=p, q=q or None) }}">{{ p }}</a>{% endif %}
         {% endfor %}
-        {% if paginated.has_next %}<a href="{{ url_for('web.contest_list', page=paginated.next_num, q=q) }}">{{ t('pagination.next') }}</a>{% endif %}
+        {% if paginated.has_next %}<a href="{{ url_for('web.contest_list', page=paginated.next_num, q=q or None) }}">{{ t('pagination.next') }}</a>{% endif %}
     </nav>
     {% endif %}
 </section>

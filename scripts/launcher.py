@@ -38,11 +38,19 @@ def say(message: str = '') -> None:
 
 
 def _port_in_use(port: int) -> bool:
-    try:
-        with socket.create_connection(('127.0.0.1', port), timeout=0.5):
-            return True
-    except OSError:
-        return False
+    configured_host = _env_setting('EASYOJ_HOST').strip()
+    hosts = []
+    if configured_host and configured_host not in ('0.0.0.0', '::', '*'):
+        hosts.append(configured_host)
+    if '127.0.0.1' not in hosts:
+        hosts.append('127.0.0.1')
+    for host in hosts:
+        try:
+            with socket.create_connection((host, port), timeout=0.5):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def _env_setting(name: str) -> str:
@@ -100,17 +108,43 @@ def _compilers_ready() -> bool:
     return mingw.is_file() and runtime.is_file() and javac.is_file()
 
 
-def _is_this_checkout_listening(port: int) -> bool:
-    """True only when this project folder is the process bound to ``port``."""
-    if not _port_in_use(port):
+def _path_is_within_root(candidate: str, root_path: Path) -> bool:
+    if not candidate:
         return False
+    try:
+        resolved = Path(candidate).resolve()
+    except (OSError, ValueError):
+        return False
+    if os.name == 'nt':
+        root_norm = os.path.normcase(str(root_path))
+        cand_norm = os.path.normcase(str(resolved))
+        return cand_norm == root_norm or cand_norm.startswith(root_norm + os.sep)
+    try:
+        return resolved.is_relative_to(root_path)
+    except AttributeError:
+        root_s = str(root_path)
+        cand_s = str(resolved)
+        return cand_s == root_s or cand_s.startswith(root_s + os.sep)
+
+
+def _find_checkout_listener_pids(port: int, *, include_setup_server: bool = False) -> list[int]:
     try:
         import psutil
     except ImportError:
-        return False
-    root = str(PROJECT_ROOT.resolve()).casefold().replace('/', '\\')
-    for connection in psutil.net_connections(kind='inet'):
+        return []
+    root_path = PROJECT_ROOT.resolve()
+    matched: list[int] = []
+    seen: set[int] = set()
+    try:
+        connections = psutil.net_connections(kind='inet')
+    except (OSError, psutil.Error):
+        return []
+    for connection in connections:
+        if connection.status != psutil.CONN_LISTEN:
+            continue
         if not (connection.laddr and connection.laddr.port == port and connection.pid):
+            continue
+        if connection.pid in seen:
             continue
         try:
             process = psutil.Process(connection.pid)
@@ -119,14 +153,21 @@ def _is_this_checkout_listening(port: int) -> bool:
                 parts.append(process.cwd() or '')
             except (OSError, psutil.Error):
                 pass
-            blob = ' '.join(parts).casefold().replace('/', '\\')
         except (OSError, psutil.Error):
             continue
-        if root in blob:
-            if _cmdline_is_setup_server(blob):
-                continue
-            return True
-    return False
+        blob = ' '.join(parts).casefold().replace('/', '\\')
+        if not include_setup_server and _cmdline_is_setup_server(blob):
+            continue
+        if any(_path_is_within_root(part, root_path) for part in parts if part):
+            seen.add(connection.pid)
+            matched.append(connection.pid)
+    return matched
+
+
+def _is_this_checkout_listening(port: int) -> bool:
+    if not _port_in_use(port):
+        return False
+    return bool(_find_checkout_listener_pids(port, include_setup_server=False))
 
 
 def _cmdline_is_setup_server(blob: str) -> bool:
@@ -227,7 +268,6 @@ def ensure_configuration(*, open_browser: bool = True) -> bool:
 
     ensure_project_layout(PROJECT_ROOT)
     first_run = not (PROJECT_ROOT / 'data' / 'database.db').is_file()
-    environment = dict(os.environ)
 
     if not first_run:
         generate_env_file(PROJECT_ROOT)
@@ -251,6 +291,7 @@ def ensure_configuration(*, open_browser: bool = True) -> bool:
 
     apply_choices(choices)
     _publish_listen_settings(choices.port, choices.site_name)
+    environment = dict(os.environ)
     # Credentials travel through the environment; argv is visible to other
     # processes on the machine.
     environment['EASYOJ_INITIAL_ADMIN_USERNAME'] = choices.admin_username
@@ -267,6 +308,13 @@ def ensure_configuration(*, open_browser: bool = True) -> bool:
         env=environment,
     )
     if code != 0:
+        db_file = PROJECT_ROOT / 'data' / 'database.db'
+        for sidecar in (db_file, Path(f'{db_file}-wal'), Path(f'{db_file}-shm')):
+            try:
+                if sidecar.exists():
+                    sidecar.unlink()
+            except OSError:
+                pass
         say('Database initialization failed.')
         return False
     say()
@@ -274,13 +322,20 @@ def ensure_configuration(*, open_browser: bool = True) -> bool:
     return True
 
 
+def _browser_url(port: int) -> str:
+    host = _configured_host().strip()
+    if host and host not in ('0.0.0.0', '::', '127.0.0.1', 'localhost'):
+        return f'http://{host}:{port}'
+    return f'http://localhost:{port}'
+
+
 def start_service(port: int, *, open_browser: bool = True) -> bool:
     """Start the service detached so closing this window leaves it running."""
     interpreter = VENV_PYTHONW if VENV_PYTHONW.is_file() else VENV_PYTHON
     flags = 0
     if os.name == 'nt':
-        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW
-    subprocess.Popen(
+        flags = subprocess.CREATE_NO_WINDOW
+    proc = subprocess.Popen(
         [str(interpreter), str(SERVICE_SCRIPT)],
         cwd=str(PROJECT_ROOT),
         creationflags=flags,
@@ -292,6 +347,11 @@ def start_service(port: int, *, open_browser: bool = True) -> bool:
     while time.monotonic() < deadline:
         if _port_in_use(port):
             break
+        if proc.poll() is not None:
+            say()
+            say(f'EasyOJ exited early with status {proc.returncode}.')
+            say(f'See {PROJECT_ROOT / "data" / "logs" / "service.log"} for the reason.')
+            return False
         time.sleep(0.5)
     else:
         say()
@@ -299,7 +359,7 @@ def start_service(port: int, *, open_browser: bool = True) -> bool:
         say(f'See {PROJECT_ROOT / "data" / "logs" / "service.log"} for the reason.')
         return False
 
-    url = f'http://localhost:{port}'
+    url = _browser_url(port)
     host = _configured_host()
     say()
     say('=' * 58)
@@ -427,7 +487,7 @@ def _lan_addresses() -> list[str]:
 
 
 def stop_service(port: int) -> bool:
-    """Stop whatever is serving on the configured port."""
+    """Stop whatever is serving on the configured port for this checkout."""
     if not _port_in_use(port):
         say('EasyOJ is not running.')
         return True
@@ -438,27 +498,48 @@ def stop_service(port: int) -> bool:
         psutil = None
 
     if psutil is not None:
-        for connection in psutil.net_connections(kind='inet'):
-            if connection.laddr and connection.laddr.port == port and connection.pid:
-                try:
-                    process = psutil.Process(connection.pid)
-                    say(f'Stopping process {connection.pid} ({process.name()})...')
-                    process.terminate()
-                    process.wait(timeout=15)
-                    stopped = True
-                except Exception:
+        pids = _find_checkout_listener_pids(port, include_setup_server=True)
+        if not pids:
+            say(f'Port {port} is in use by another application outside this EasyOJ checkout; refusing to stop it.')
+            return False
+        for pid in pids:
+            try:
+                process = psutil.Process(pid)
+                children = process.children(recursive=True)
+                say(f'Stopping process {pid} ({process.name()})...')
+                process.terminate()
+                process.wait(timeout=15)
+                for child in children:
                     try:
-                        psutil.Process(connection.pid).kill()
-                        stopped = True
+                        if child.is_running():
+                            child.terminate()
                     except Exception:
                         pass
-                break
+                gone, alive = psutil.wait_procs(children, timeout=5)
+                for child in alive:
+                    try:
+                        child.kill()
+                    except Exception:
+                        pass
+                stopped = True
+            except Exception:
+                try:
+                    proc = psutil.Process(pid)
+                    for child in proc.children(recursive=True):
+                        try:
+                            child.kill()
+                        except Exception:
+                            pass
+                    proc.kill()
+                    stopped = True
+                except Exception:
+                    pass
 
     if not _port_in_use(port):
         say('EasyOJ stopped.')
         return True
     say('Could not stop EasyOJ automatically. Restarting the computer will clear it.')
-    return stopped
+    return False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -470,10 +551,12 @@ def main(argv: list[str] | None = None) -> int:
     port = _configured_port()
 
     if args.action == 'stop':
+        if _needs_venv_reexec() and VENV_PYTHON.is_file():
+            return _reexec_under_venv(list(argv) if argv is not None else sys.argv[1:])
         return 0 if stop_service(port) else 1
 
     if _is_this_checkout_listening(port):
-        url = f'http://localhost:{port}'
+        url = _browser_url(port)
         say(f'EasyOJ is already running at {url}')
         if not args.no_browser:
             webbrowser.open(url)

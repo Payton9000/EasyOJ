@@ -1,7 +1,14 @@
+import os
 from pathlib import Path
+
+import pytest
 
 from app.judge.sandbox import _resolve_allow_paths
 from app.judge.sandbox import build_sandbox_environment
+
+pytestmark = pytest.mark.skipif(
+    os.name != 'nt', reason='Windows-only launcher or AppContainer behaviour'
+)
 
 
 def test_sandbox_environment_does_not_expose_application_secrets(tmp_path):
@@ -27,7 +34,7 @@ def test_sandbox_environment_does_not_expose_application_secrets(tmp_path):
 
 def test_cpp_allow_paths_include_local_toolchain(tmp_path):
     gpp = tmp_path / 'toolchain' / 'mingw64' / 'bin' / 'g++.exe'
-    paths = _resolve_allow_paths([], str(tmp_path / 'work'), {'g++': str(gpp)}, 'cpp')
+    paths = _resolve_allow_paths(str(tmp_path / 'work'), {'g++': str(gpp)}, 'cpp')
 
     assert Path(gpp).parent in {Path(path) for path in paths}
 
@@ -50,7 +57,6 @@ def test_language_environment_does_not_expose_other_compilers(tmp_path):
 def test_python_allow_paths_include_venv_metadata_parent(tmp_path):
     python_exe = tmp_path / '.venv' / 'Scripts' / 'python.exe'
     paths = _resolve_allow_paths(
-        [],
         str(tmp_path / 'work'),
         {'python': str(python_exe)},
         'python',

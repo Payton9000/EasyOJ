@@ -1,51 +1,33 @@
+from app.utils.time_utils import utc_now
 import json
-import time
 from datetime import datetime
 from datetime import timedelta
 from pathlib import Path
 
 from app import db
-from app.models.contest import Contest
 from app.models.contest_participant import ContestParticipant
 from app.models.contest_problem import ContestProblem
 from app.models.submission import Submission
 from tests.utils import create_problem
 from tests.utils import create_user
+from tests.utils import login
+from tests.utils import make_contest
+from tests.utils import poll_submission
 from tests.utils import write_testcases
 
 
-def _login(client, username, password):
-    return client.post(
-        '/login', data={'username': username, 'password': password}, follow_redirects=True
-    )
-
-
 def _make_running_contest(app, admin_user):
-    now = datetime.utcnow()
-    contest = Contest(
-        title='Running Contest',
+    now = utc_now()
+    contest = make_contest(
+        'Running Contest',
+        admin_user.id,
         description='Test',
         start_time=now - timedelta(hours=1),
         end_time=now + timedelta(hours=1),
-        is_public=True,
-        created_by=admin_user.id,
     )
     db.session.add(contest)
     db.session.flush()
     return contest
-
-
-def _poll_submission(client, submission_id, timeout_s=10):
-    deadline = time.time() + timeout_s
-    data = None
-    while time.time() < deadline:
-        res = client.get(f'/api/submission/{submission_id}')
-        data = res.get_json()
-        status = data['data']['status']
-        if status not in ('Pending', 'Queued', 'Judging'):
-            return data['data']
-        time.sleep(0.2)
-    return data['data'] if data else None
 
 
 def test_contest_running_hides_expected_output_in_diff(client, app):
@@ -76,7 +58,7 @@ def test_contest_running_hides_expected_output_in_diff(client, app):
         user_id = user.id
         write_testcases(app.config['BASE_DIR'], problem_id, [('1 2', '3')])
 
-    _login(client, 'student_diff', 'password123')
+    login(client, 'student_diff', 'password123')
 
     code_wa = 'print(0)'
     res = client.post(
@@ -95,15 +77,14 @@ def test_contest_running_hides_expected_output_in_diff(client, app):
         assert submission is not None
         submission_id = submission.id
 
-    result = _poll_submission(client, submission_id, timeout_s=15)
-    assert result is not None
+    result = poll_submission(client, submission_id, timeout_s=15)
     assert result['status'] == 'WA'
 
     detail = client.get(f'/submission/{submission_id}')
     assert detail.status_code == 200
     body = detail.data.decode('utf-8')
     assert 'Failed Case Diff' not in body
-    assert 'Expected' not in body or 'expected' not in body.lower().replace('expected', '', 1)
+    assert 'diff-table' not in body
 
 
 def test_non_contest_submission_shows_expected_output_in_diff(client, app):
@@ -113,7 +94,7 @@ def test_non_contest_submission_shows_expected_output_in_diff(client, app):
         problem_id = problem.id
         write_testcases(app.config['BASE_DIR'], problem_id, [('1 2', '3')])
 
-    _login(client, 'student_nodiff', 'password123')
+    login(client, 'student_nodiff', 'password123')
 
     code_wa = 'print(0)'
     res = client.post(
@@ -129,8 +110,7 @@ def test_non_contest_submission_shows_expected_output_in_diff(client, app):
         )
         submission_id = submission.id
 
-    result = _poll_submission(client, submission_id, timeout_s=15)
-    assert result is not None
+    result = poll_submission(client, submission_id, timeout_s=15)
     assert result['status'] == 'WA'
 
     detail = client.get(f'/submission/{submission_id}')
@@ -189,7 +169,7 @@ def test_legacy_unscoped_submission_hides_expected_output_during_contest(client,
         )
         submission_id = submission.id
 
-    _login(client, 'legacy_diff_user', 'password123')
+    login(client, 'legacy_diff_user', 'password123')
     response = client.get(f'/submission/{submission_id}')
 
     assert response.status_code == 200

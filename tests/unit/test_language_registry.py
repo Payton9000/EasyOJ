@@ -72,7 +72,9 @@ def test_java_run_command_bounds_jvm_memory_and_parallelism(tmp_path):
     )
 
     assert command[0] == str((tmp_path / 'java.exe').resolve())
-    assert '-Xmx179m' in command
+    assert '-Xmx136m' in command
+    assert '-Xss256k' in command
+    assert '-Dfile.encoding=UTF-8' in command
     assert '-XX:ActiveProcessorCount=1' in command
     assert '-XX:+UseSerialGC' in command
 
